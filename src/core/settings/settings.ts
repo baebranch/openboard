@@ -10,6 +10,8 @@ export interface Settings {
   gridSpacing: number;
   defaultFontFamily: string;
   autoLayoutDirection: AutoLayoutDirection;
+  /** Show the connector drag points on every element (otherwise only while Alt is held). */
+  showConnectionPoints: boolean;
 }
 
 export type SettingKey = keyof Settings;
@@ -69,6 +71,11 @@ export const SETTING_DESCRIPTORS: { [K in SettingKey]: SettingDescriptor<Setting
       typeof v === "string" && (LAYOUT_DIRECTIONS as readonly string[]).includes(v),
     getDefault: () => "horizontal",
   },
+  showConnectionPoints: {
+    key: "showConnectionPoints",
+    validate: (v): v is boolean => typeof v === "boolean",
+    getDefault: () => false,
+  },
 };
 
 export const SETTING_KEYS = Object.keys(SETTING_DESCRIPTORS) as SettingKey[];
@@ -90,5 +97,6 @@ export function resolveSettings(
     gridSpacing: resolveSetting("gridSpacing", read("gridSpacing"), ctx),
     defaultFontFamily: resolveSetting("defaultFontFamily", read("defaultFontFamily"), ctx),
     autoLayoutDirection: resolveSetting("autoLayoutDirection", read("autoLayoutDirection"), ctx),
+    showConnectionPoints: resolveSetting("showConnectionPoints", read("showConnectionPoints"), ctx),
   };
 }

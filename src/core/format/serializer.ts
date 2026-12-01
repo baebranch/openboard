@@ -1,4 +1,4 @@
-import type { Asset, BoardDocument, Element, LibraryComponent } from '../model/types';
+import type { Asset, BoardDocument, Element, LibraryComponent, RegisteredFont } from '../model/types';
 import { sha256OfBase64 } from './sha256';
 import { effectiveSchemaVersion } from './schema-version';
 
@@ -87,6 +87,7 @@ function normalizeAssets(doc: BoardDocument): {
   assets: Asset[];
   elements: Element[];
   library: LibraryComponent[];
+  fonts?: RegisteredFont[];
 } {
   const byHash = new Map<string, Asset>();
   const remap = new Map<string, string>();
@@ -102,12 +103,22 @@ function normalizeAssets(doc: BoardDocument): {
   const used = new Set<string>();
   const elements = mapElementAssets(doc.elements, remap, used);
   const library = doc.library.map((c) => ({ ...c, elements: mapElementAssets(c.elements, remap, used) }));
+  // Registered font files are Assets too; they stay while their font entry does.
+  const fonts = doc.fonts?.map((f) => {
+    const id = remap.get(f.assetId) ?? f.assetId;
+    used.add(id);
+    return id === f.assetId ? f : { ...f, assetId: id };
+  });
   const assets = [...byHash.values()].filter((a) => used.has(a.id));
-  return { assets, elements, library };
+  return { assets, elements, library, ...(fonts ? { fonts } : {}) };
 }
 
 /** Serializes a Board_Document to canonical UTF-8 JSON text. */
 export function serialize(doc: BoardDocument): string {
-  const { assets, elements, library } = normalizeAssets(doc);
-  return canonicalStringify(flatten({ ...doc, schemaVersion: effectiveSchemaVersion(doc), assets, elements, library }));
+  const { assets, elements, library, fonts } = normalizeAssets(doc);
+  const out: BoardDocument = { ...doc, schemaVersion: effectiveSchemaVersion(doc), assets, elements, library };
+  if (fonts && fonts.length > 0) out.fonts = fonts;
+  else delete out.fonts;
+  if (out.styles !== undefined && out.styles.length === 0) delete out.styles;
+  return canonicalStringify(flatten(out));
 }

@@ -10,9 +10,10 @@
  * Host calls are asynchronous: the guest sees a promise; the host settles it and runs the pending
  * jobs. This uses the plain (non-asyncify) build, which is smaller and faster.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
+/**
+ * QuickJS sandbox for code mode. Platform-neutral: the host supplies the QuickJS WebAssembly bytes
+ * with `setQuickJsWasmLoader` (Node hosts read the file, see `wasm-node.ts`; the web demo fetches it).
+ */
 import loaderModule from '@jitl/quickjs-wasmfile-release-sync/emscripten-module';
 import { QuickJSFFI } from '@jitl/quickjs-wasmfile-release-sync/ffi';
 import {
@@ -66,45 +67,33 @@ export type SandboxOutcome =
 
 // --- wasm loading -------------------------------------------------------------------------------
 
-const WASM_FILE = 'quickjs.wasm';
+/** Supplies the bytes of `quickjs.wasm`; called once, on the first script. */
+export type QuickJsWasmLoader = () => ArrayBuffer | Promise<ArrayBuffer>;
 
-function candidateWasmPaths(): string[] {
-  const out: string[] = [];
-  if (process.env.OPENBOARD_QUICKJS_WASM) out.push(process.env.OPENBOARD_QUICKJS_WASM);
-  // Bundled layout: dist/extension.js and dist/mcp.js sit next to dist/quickjs.wasm.
-  if (typeof __dirname === 'string') out.push(path.join(__dirname, WASM_FILE));
-  try {
-    // Development / tests: straight from node_modules.
-    const req = createRequire(path.join(process.cwd(), 'package.json'));
-    out.push(req.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'));
-  } catch {
-    /* not installed here */
-  }
-  return out;
-}
-
-function loadWasmBinary(): ArrayBuffer {
-  const tried = candidateWasmPaths();
-  for (const p of tried) {
-    if (!existsSync(p)) continue;
-    const buf = readFileSync(p);
-    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
-  }
-  throw new Error(`QuickJS WebAssembly file not found (looked for ${tried.join(', ') || WASM_FILE})`);
-}
-
+let wasmLoader: QuickJsWasmLoader | undefined;
 let modulePromise: Promise<QuickJSWASMModule> | undefined;
+
+/** Installs the host's QuickJS WebAssembly loader (and drops a module loaded with a previous one). */
+export function setQuickJsWasmLoader(loader: QuickJsWasmLoader): void {
+  wasmLoader = loader;
+  modulePromise = undefined;
+}
+
+async function loadModule(): Promise<QuickJSWASMModule> {
+  if (!wasmLoader) throw new Error('No QuickJS WebAssembly loader is installed (setQuickJsWasmLoader)');
+  const wasmBinary = await wasmLoader();
+  const loader = ((loaderModule as unknown as { default?: unknown }).default ?? loaderModule) as never;
+  const base: QuickJSSyncVariant = {
+    type: 'sync',
+    importFFI: () => Promise.resolve(QuickJSFFI as never),
+    importModuleLoader: () => Promise.resolve(loader),
+  };
+  return newQuickJSWASMModuleFromVariant(newVariant(base, { wasmBinary }));
+}
 
 function getModule(): Promise<QuickJSWASMModule> {
   if (!modulePromise) {
-    const loader = ((loaderModule as unknown as { default?: unknown }).default ?? loaderModule) as never;
-    const base: QuickJSSyncVariant = {
-      type: 'sync',
-      importFFI: () => Promise.resolve(QuickJSFFI as never),
-      importModuleLoader: () => Promise.resolve(loader),
-    };
-    const variant = newVariant(base, { wasmBinary: loadWasmBinary() });
-    modulePromise = newQuickJSWASMModuleFromVariant(variant);
+    modulePromise = loadModule();
     modulePromise.catch(() => {
       modulePromise = undefined; // allow a retry after a transient failure
     });

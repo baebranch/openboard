@@ -1,15 +1,17 @@
-import { Fragment, useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
 import { ICON_NAMES, ICON_PATHS, ICON_SEARCH_LIMIT, searchIcons } from '../../core/icons';
-import type { Element } from '../../core/model';
+import type { Element, RegisteredFont } from '../../core/model';
+import { BUNDLED_FONT_FAMILIES, fontStatus } from '../../core/text/fonts';
 import { formatHex, parseColor } from '../../core/theme';
 import { resolveTokens, tokenRefName, type TokenCollection } from '../../core/tokens';
-import { fontPreview, requestFonts, searchFonts, useInstalledFonts } from '../fonts';
+import { FONT_FILE_ACCEPT, fontPreview, requestFonts, searchFonts, useInstalledFonts } from '../fonts';
 import { t } from '../i18n/t';
 import { nextGlyphIndex } from '../palette/IconPicker';
 import { IconSegmented } from '../ui/IconSegmented';
 import { InputAffix } from '../ui/InputAffix';
 import { Select } from '../ui/Select';
 import { PanelIcon } from './panel-icons';
+import { BordersField, DashField, GradientField, ShadowsField } from './EffectsControls';
 import { IgnoreLayoutSection, LayoutSection, SizingSection } from './LayoutControls';
 import { ignoreLayoutApplies, layoutApplies, sizingApplies, type PanelOp } from './layout-model';
 import {
@@ -319,12 +321,22 @@ function FontFamilyControl({
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const installed = useInstalledFonts();
+  const env = useContext(FontEnvContext);
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(false);
   const [active, setActive] = useState(-1);
+  const [fileError, setFileError] = useState<string | undefined>();
+  const featured = [...BUNDLED_FONT_FAMILIES, ...new Set(env.registered.map((f) => f.family))];
   // Until the user types, list everything so the current value does not filter the list to itself.
-  const results = open ? searchFonts(installed, typed ? state.draft : '') : [];
+  const results = open ? searchFonts(installed, typed ? state.draft : '', featured) : [];
+  // Warn when the committed family will not render (not bundled, registered or installed).
+  const family = !state.mixed && !state.committed.startsWith('token:') ? state.committed : '';
+  const status = family ? fontStatus(family, env.registered, installed) : 'generic';
+  useEffect(() => {
+    if (status === 'unknown') requestFonts();
+  }, [status]);
   const listId = `${id}-list`;
   const optionId = (i: number): string => `${id}-opt-${i}`;
 
@@ -433,9 +445,49 @@ function FontFamilyControl({
         // Keep the `aria-controls` target in the DOM while closed.
         <ul id={listId} role="listbox" aria-label={t('Font families')} hidden />
       )}
+      {status === 'missing' ? (
+        <p role="status" className="ob-prop-hint ob-prop-warning">
+          {t('"{0}" is not installed, bundled or added to this board, so it renders with sans-serif. Pick a bundled font or add the font file.', family)}
+        </p>
+      ) : status === 'installed' ? (
+        <p className="ob-prop-hint">{t('Installed on this machine only: other machines and SVG exports fall back to sans-serif. Add the font file to embed it.')}</p>
+      ) : null}
+      {env.onFontFile ? (
+        <div className="ob-prop-image-fill-actions">
+          <input
+            ref={fileRef}
+            type="file"
+            accept={FONT_FILE_ACCEPT}
+            hidden
+            aria-label={t('Choose font file')}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void env.onFontFile!(f).then(setFileError);
+            }}
+          />
+          <button type="button" disabled={disabled} onClick={() => fileRef.current?.click()}>
+            {t('Add font file…')}
+          </button>
+        </div>
+      ) : null}
+      {fileError ? (
+        <span role="alert" className="ob-prop-error">
+          {fileError}
+        </span>
+      ) : null}
     </div>
   );
 }
+
+/** Fonts registered with the board and the font-file handler, for the font family control. */
+export interface FontEnv {
+  registered: readonly RegisteredFont[];
+  /** Registers a font file with the board; resolves to an error message when rejected. */
+  onFontFile?(file: File): Promise<string | undefined>;
+}
+
+export const FontEnvContext = createContext<FontEnv>({ registered: [] });
 
 /** `#rrggbb` for a literal or token color, or undefined for the theme default / unparseable values. */
 function swatchColor(value: string | undefined, tokens: TokenCollection | undefined): string | undefined {
@@ -1089,6 +1141,14 @@ export function PropertiesPanelView({
       {row.map((f) =>
         f.kind === 'corners' ? (
           <CornersField key={f.name} def={f} elements={elements} readOnly={readOnly} onUpdate={onUpdate} />
+        ) : f.kind === 'shadows' ? (
+          <ShadowsField key={f.name} def={f} elements={elements} readOnly={readOnly} onUpdate={onUpdate} />
+        ) : f.kind === 'gradient' ? (
+          <GradientField key={f.name} def={f} elements={elements} readOnly={readOnly} onUpdate={onUpdate} />
+        ) : f.kind === 'borders' ? (
+          <BordersField key={f.name} def={f} elements={elements} readOnly={readOnly} onUpdate={onUpdate} />
+        ) : f.kind === 'dash' ? (
+          <DashField key={f.name} def={f} elements={elements} readOnly={readOnly} onUpdate={onUpdate} />
         ) : f.kind === 'imageFill' ? (
           <div key={f.name} className="ob-prop-cell">
             <ImageFillField def={f} elements={elements} readOnly={readOnly} onUpdate={onUpdate} onImageFill={onImageFill} />

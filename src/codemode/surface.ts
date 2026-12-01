@@ -16,7 +16,7 @@ export const EXPOSED_TOOL_NAMES = [TOOL_WORKSPACES, TOOL_READ_SKILL, TOOL_EXECUT
 export const BOARD_LIST_ACTION = `${TOOL_PREFIX}board.list`;
 export const BOARD_SAVE_ACTION = `${TOOL_PREFIX}board.save`;
 
-export const SKILL_TOPIC_IDS = ['overview', 'elements', 'editing', 'flowcharts', 'export', 'library', 'code-mode', 'actions'] as const;
+export const SKILL_TOPIC_IDS = ['overview', 'elements', 'editing', 'flowcharts', 'export', 'library', 'design', 'code-mode', 'actions'] as const;
 
 export interface SurfaceTool {
   name: string;
@@ -41,6 +41,7 @@ export const SERVER_INSTRUCTIONS = [
   'Call openboard_read_skill first (no topic = index); read `code-mode` before scripting.',
   'Prefer openboard_execute for multi-step edits (one undo step, rolled back on error); use openboard_call for a single action.',
   'With several IDE windows open, pass `workspace` (ids from openboard_workspaces).',
+  'For UI mockups use ui.create (tokenized components), styles and tokens; check edits with board.preview (compareTo shows what changed) and run board.lint before finishing.',
   'Save with openboard_save.',
 ].join('\n');
 

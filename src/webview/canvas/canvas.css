@@ -55,7 +55,8 @@
   background: var(--ob-ui-border, #80808059);
 }
 /* The button of the open panel: a neutral tint, not the accent color. */
-.ob-panel-buttons button[aria-expanded='true'] {
+.ob-panel-buttons button[aria-expanded='true'],
+.ob-panel-buttons button[aria-pressed='true'] {
   color: var(--ob-toolbar-fg, #cccccc);
   background: color-mix(in srgb, var(--ob-toolbar-fg, #cccccc) 20%, transparent);
 }
@@ -67,13 +68,18 @@
   gap: 6px;
 }
 
-/* Shared by the properties panel (max-height) and the minimap (size/position). */
+/*
+ * Shared by the floating panels. Panels that belong together sit --ob-panel-adjacent-gap apart:
+ * the properties panel under the export group, the sidebar beside the tool palette, the zoom
+ * controls beside the minimap. --ob-panel-gap keeps the properties panel clear of the minimap.
+ */
 .ob-app {
   --ob-minimap-width: 200px;
   --ob-minimap-height: 140px;
   --ob-minimap-offset: 12px;
   --ob-properties-top: 56px;
   --ob-panel-gap: 12px;
+  --ob-panel-adjacent-gap: 2px;
 }
 
 .ob-app > .ob-properties {
@@ -212,6 +218,48 @@
   padding: 0 4px;
   font-size: 0.92em;
   font-weight: 600;
+}
+
+/* A font that will not render as written. */
+.ob-prop-warning {
+  color: var(--vscode-editorWarning-foreground, #b58900);
+  opacity: 1;
+}
+
+/* Background blur on the canvas: sits behind the node's SVG and blurs the page beneath it. */
+.ob-node-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Effects: one shadow or gradient stop per block; hex text with a swatch beside it. */
+.ob-prop-effect-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: var(--ob-ui-border-width, 1px) dashed var(--ob-ui-border, #80808059);
+}
+
+.ob-prop-effect-color {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ob-prop-effect-color > .ob-prop {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ob-prop-effect-color input[type='color'] {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: var(--ob-ui-border-width, 1px) solid var(--ob-ui-border, #80808059);
+  background: none;
 }
 
 /* Rows of action buttons wrap instead of overflowing the panel. */
@@ -398,13 +446,13 @@
   height: 8px;
   background: var(--ob-focus, #3794ff);
   border: 1px solid var(--ob-bg, #1e1e1e);
+  /* Hidden by default: hover and selection are shown by the blue box. They stay draggable at the
+     side midpoints, and show while Alt is held or when pinned from the tool palette or the
+     `openboard.showConnectionPoints` setting (the canvas then carries `ob-show-handles`). */
   opacity: 0;
 }
 
-/* Connection dots: only while hovering a node (not for every selected one) or while connecting. */
-.react-flow__node:hover .ob-handle,
-.react-flow__handle.connectingfrom,
-.react-flow__handle.connectingto {
+.ob-show-handles .ob-handle {
   opacity: 1;
 }
 
@@ -455,8 +503,19 @@
   position: absolute;
   z-index: 6;
   box-sizing: border-box;
-  border: 1.5px solid var(--ob-sel);
+  /* Selected: the thickest line. Hover is 1px, per-element outlines of a multi-selection 1.5px. */
+  border: 2px solid var(--ob-sel);
   pointer-events: none;
+}
+
+/* Hover: the same blue box as the selection, with a thin line and no handles. */
+.ob-hover-outline {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  border: 1px solid var(--ob-sel);
+  pointer-events: none;
+  transform-origin: 50% 50%;
 }
 
 .ob-resize-handle,
@@ -520,7 +579,7 @@
   position: absolute;
   z-index: 6;
   box-sizing: border-box;
-  border: 1px solid var(--ob-sel);
+  border: 1.5px solid var(--ob-sel);
   pointer-events: none;
 }
 
@@ -602,7 +661,7 @@ body.vscode-high-contrast-light .ob-selection {
   box-shadow: var(--ob-shadow, 0 2px 8px rgba(0, 0, 0, 0.36));
 }
 .ob-zoom.ob-zoom-beside-minimap {
-  right: calc(var(--ob-minimap-offset, 12px) + var(--ob-minimap-width, 200px) + 8px);
+  right: calc(var(--ob-minimap-offset, 12px) + var(--ob-minimap-width, 200px) + var(--ob-panel-adjacent-gap, 2px));
 }
 .ob-zoom button {
   display: inline-flex;

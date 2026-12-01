@@ -33,6 +33,37 @@ A card using every Mockup field: a clipping Layout_Frame with rounded top corner
 { "action": "element.update", "input": { "ids": ["hero"], "set": { "imageFill": { "assetId": "<assetId>", "fit": "cover" } } } }
 ```
 
+Visual effects on the same card: soft layered drop shadows, an inside hairline and a gradient hero. Remove one with `null`:
+
+```json
+{ "action": "element.update", "input": { "ids": ["card"], "set": {
+  "fill": "#ffffff", "stroke": "#e5e7eb", "strokeWidth": 1, "strokeAlign": "inside",
+  "shadows": [
+    { "type": "drop", "x": 0, "y": 1, "blur": 2, "spread": 0, "color": "#0f172a", "opacity": 8 },
+    { "type": "drop", "x": 0, "y": 12, "blur": 32, "spread": -8, "color": "#0f172a", "opacity": 16 }
+  ] } } }
+{ "action": "element.update", "input": { "ids": ["hero"], "set": {
+  "fillGradient": { "type": "linear", "angle": 135, "stops": [{ "offset": 0, "color": "#6366f1" }, { "offset": 1, "color": "#ec4899" }] } } } }
+{ "action": "element.update", "input": { "ids": ["badge"], "set": { "shadows": null, "blendMode": "multiply" } } }
+```
+
+Typography and fonts: a heading in a bundled font with mixed runs, a two-line description, and a brand font registered from its file:
+
+```json
+{ "action": "element.create", "input": { "elements": [
+  { "id": "h", "type": "text", "fontFamily": "Inter", "fontSize": 28, "fontWeight": 700, "letterSpacing": -0.4,
+    "runs": [{ "text": "$49" }, { "text": " / month", "fontWeight": 400, "color": "#64748b" }] },
+  { "id": "d", "type": "text", "y": 40, "width": 240, "height": 40, "fontFamily": "Inter", "fontSize": 14, "lineHeight": 1.45,
+    "textWrap": "wrap", "maxLines": 2, "text": "Everything in Starter, plus unlimited projects and priority support." }
+] } }
+{ "action": "font.register", "input": { "data": "<base64 font file>" } }
+{ "action": "font.list", "input": {} }
+```
+
+When a result has `warnings` (for example a font that will render as sans-serif), fix them: switch to a bundled family or register the font.
+
+An invalid effect names the failing element and property (for example `element card: "style.shadows (frame)[0].blur" must be a number from 0 to 500`) and changes nothing.
+
 Derived geometry: the layout (and any instance sync) runs after each edit, in the same undo step. The result lists `geometryChanges: { count, ids, truncated }`; call `element.query` with those ids to read the arranged positions instead of computing them.
 
 Components, then cleanup:
@@ -47,6 +78,25 @@ Components, then cleanup:
 { "action": "component.remove", "input": { "id": "card" } }
 { "action": "token.detach", "input": { "category": "colors", "name": "primary" } }
 { "action": "token.delete", "input": { "category": "colors", "name": "primary" } }
+```
+
+Design system and checks (topic `design`): tokenized UI components, named styles, number-token bindings, a preview diff, lint and a tolerant batch:
+
+```json
+{ "action": "ui.create", "input": { "component": "card", "x": 0, "y": 0, "title": "Pro plan", "text": "For growing teams.", "action": "Upgrade" } }
+{ "action": "ui.create", "input": { "component": "button", "parentId": "<cardId>", "label": "Compare plans", "variant": "secondary" } }
+{ "action": "style.create", "input": { "name": "Heading", "kind": "text", "props": { "fontFamily": "Inter", "fontSize": 28, "fontWeight": 700 } } }
+{ "action": "style.apply", "input": { "ids": ["h"], "slot": "text", "name": "Heading" } }
+{ "action": "style.update", "input": { "name": "Heading", "kind": "text", "props": { "fontSize": 32 } } }
+{ "action": "token.create", "input": { "category": "numbers", "name": "radius", "value": 12 } }
+{ "action": "element.update", "input": { "ids": ["hero"], "set": { "bindings": { "cornerRadius": "token:radius" } } } }
+{ "action": "board.preview", "input": { "frameId": "card" } }
+{ "action": "board.preview", "input": { "frameId": "card", "compareTo": "<snapshot from the previous preview>" } }
+{ "action": "board.lint", "input": { "ids": ["card"] } }
+{ "action": "batch", "input": { "continueOnError": true, "operations": [
+  { "tool": "openboard.element.update", "input": { "ids": ["h"], "set": { "y": 8 } } },
+  { "tool": "openboard.element.update", "input": { "ids": ["gone"], "set": { "x": 0 } } }
+] } }
 ```
 
 <!-- generated -->

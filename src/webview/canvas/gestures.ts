@@ -96,22 +96,21 @@ export function dropContainerKind(el: Element): DropContainerKind | undefined {
 }
 
 /**
- * Index at which an element whose main-axis center is `center` lands among the arranged children of
- * Layout_Frame `frame` (excluding `exclude`): the count of siblings whose center is strictly smaller,
- * matching the Layout_Pass ordering (ties keep the stored order, so the newcomer goes after them).
+ * Index at which an element whose main-axis leading edge is `start` lands among the arranged children
+ * of Layout_Frame `frame` (excluding `exclude`): the count of siblings whose leading edge is not after
+ * it, matching the Layout_Pass ordering (ties keep the stored order, so the newcomer goes after them).
  */
 export function layoutInsertionIndex(
   elements: readonly Element[],
   frame: Element,
-  center: number,
+  start: number,
   exclude: ReadonlySet<ElementId> = new Set(),
 ): number {
   if (frame.type !== 'frame' || frame.layout === undefined) return 0;
   const vertical = frame.layout.direction === 'vertical';
   return elements.filter((e) => {
     if (e.parentId !== frame.id || e.type === 'edge' || e.ignoreLayout === true || exclude.has(e.id)) return false;
-    const c = vertical ? e.y + e.height / 2 : e.x + e.width / 2;
-    return c <= center;
+    return (vertical ? e.y : e.x) <= start;
   }).length;
 }
 

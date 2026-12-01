@@ -14,6 +14,19 @@ npm run watch          # rebuilds on change
 
 Press `F5` in VS Code to launch an Extension Development Host (see `.vscode/launch.json`).
 
+### Website and web demo
+
+The GitHub Pages site (landing page plus a live demo of the editor) lives in `site/` (static HTML and CSS) and `src/web/` (the demo: an in-page host for the shared editor UI and tool registry, plus the WebMCP adapter).
+
+```
+npm run build:site     # builds dist-site/ (add :prod for a minified build)
+npm run serve:site     # serves it at http://localhost:5173/openboard/
+```
+
+Or run the **Demo Site (Chrome)** / **Demo Site (Edge)** launch configuration, which builds, serves and opens the demo with breakpoints in the TypeScript sources. Code shared by VS Code and the web stays platform-neutral: hosts pass in their services (rasterizing, files, font decompression, the QuickJS wasm loader), and `test/web/bundle.test.ts` fails if the demo bundle pulls in Node built-ins. The `Site` workflow deploys `main` to Pages (set **Settings > Pages > Source** to **GitHub Actions** once).
+
+The site uses the brand red of the store icon (`#c01f2e`; `site/assets/logo.svg` is the same mark as `media/icon.png`) and the extension's corner radii (6px for surfaces, 4px for controls). The product shots in `site/assets/shot-*.png` (light and dark) are screenshots of the built demo at 1440x900 and 1.5x scale, with the demo bar hidden. Retake them when the editor UI changes noticeably.
+
 ## Before you open a pull request
 
 ```

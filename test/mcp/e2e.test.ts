@@ -216,7 +216,7 @@ describe('MCP server (in process)', () => {
     const client = await connectInProcess();
     const index = await client.callTool({ name: 'openboard_read_skill', arguments: {} });
     expect(index.isError).toBeFalsy();
-    for (const id of ['overview', 'elements', 'editing', 'flowcharts', 'export', 'library', 'code-mode', 'actions']) {
+    for (const id of ['overview', 'elements', 'editing', 'flowcharts', 'export', 'library', 'design', 'code-mode', 'actions']) {
       expect(text(index)).toContain(`- ${id}:`);
     }
     const code = await client.callTool({ name: 'openboard_read_skill', arguments: { topic: 'code-mode' } });

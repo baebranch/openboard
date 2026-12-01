@@ -22,11 +22,17 @@ Every mockup feature is an optional property; boards without them behave as befo
 
 - **Text and corners**: `fontWeight` (100 to 900 in steps of 100), `textColor`, `textWrap` (`none` | `wrap`), per-corner `cornerRadii`. Example: `{ type: "rectangle", cornerRadii: [12, 12, 0, 0] }`.
 - **Image fill**: `imageFill: { assetId, fit: "cover" | "contain" | "stretch" }` on rectangles, ellipses, diamonds, frames, stickies and flow nodes.
+- **Visual effects**: `shadows` (drop and inner, several per element), `fillGradient` / `strokeGradient` (linear, radial, angular), `strokeAlign` (`inside` | `center` | `outside`), per-side `borderWidths`, custom `strokeDash: [dash, gap]` and `blendMode`. Example: `{ type: "rectangle", cornerRadius: 12, shadows: [{ type: "drop", x: 0, y: 4, blur: 16, spread: 0, color: "#000000", opacity: 15 }] }`. See topic `elements`. Also `layerBlur` and `backgroundBlur` (frosted glass with a translucent fill).
+- **Typography**: `letterSpacing`, `lineHeight`, `paragraphSpacing`, `textTransform`, `textDecoration`, `maxLines` (ellipsis), `textFit: "shrink"`, `textGradient`, and per-run `color`, `fontWeight` and `strike` for mixed styling in one text.
+- **Fonts**: bundled `Inter`, `Roboto`, `Open Sans` and `Poppins` render and measure the same everywhere. Other fonts fall back to sans-serif where they are missing, and create/update return `warnings` about them; register a font file with `font.register` to embed it in the board.
 - **Clipping**: `clipContent: true` on a frame clips its descendants to its bounds.
 - **Icons**: `{ type: "icon", name: "search" }`; find names with action `icon.search` `{ keyword }`.
 - **Design tokens**: named colors, fonts and numbers, referenced as `"token:<name>"` (for example `fill: "token:brand"`). Manage with `token.create`, `token.update`, `token.rename`, `token.delete`, `token.list`, `token.detach` and `token.mode` `{ mode: "light" | "dark" | "auto" }`.
 - **Auto layout**: a frame with `layout: { direction, gap, padding, mainAlign, crossAlign }` arranges its children; children take `sizing: { width, height }` (`fixed` | `hug` | `fill`) and `ignoreLayout`.
 - **Components**: masters (`component.create`), instances (`component.instance.create`), per-instance overrides (`component.instance.override.set` / `.reset`) and `component.instance.detach`. Never set `component`, `instanceOf` or `overrides` by hand.
+- **Design system**: `ui.create` inserts polished, tokenized components (button, input, card, navbar, modal, table, badge, avatar, toggle, tabs, list); named text, effect and color styles (`style.create`, `style.apply`, `style.update`, `style.list`, `style.delete`) linked through `styleRefs`; `bindings` tie numeric properties such as `cornerRadius` or `fontSize` to number tokens; effect colors accept `token:` references. See topic `design`.
+- **More layout**: wrapping stacks (`layout.wrap`, `rowGap`), grids (`layout.mode: "grid"`, `columns`), child `alignSelf`, `minWidth` / `maxWidth` / `minHeight` / `maxHeight`, and `constraints` for children of frames without layout.
+- **Checks**: `board.preview` returns a PNG and a `snapshot`; pass it back as `compareTo` to get the ids changed since. `board.lint` finds overflowing text, overlaps, missing fonts, low contrast, off-grid values, inconsistent spacing and hard-coded colors that match tokens. `batch` with `continueOnError: true` applies what succeeds and reports the rest.
 - **Derived geometry**: after every edit OpenBoard re-syncs instances from their masters and re-flows layouts, in the same undo step. The result carries `geometryChanges: { count, ids, truncated }`; re-read those ids with `element.query` instead of computing positions yourself.
 
 ## Tools
@@ -44,5 +50,7 @@ Every mockup feature is an optional property; boards without them behave as befo
 1. `openboard_read_skill` with `code-mode` (or `actions` if you will not write code).
 2. Look first: `ob.board().summary()` or `board.summary` for counts and bounds, `element.query` for details.
 3. Edit with one `openboard_execute` run (all-or-nothing), reading back what you need.
-4. Check the result visually with `board.preview` (returns a PNG) when layout matters.
+4. Check the result visually with `board.preview` (returns a PNG; `compareTo` lists what changed) and run `board.lint` before you finish a screen.
 5. `openboard_save`.
+
+For UI mockups read topic `design` first.

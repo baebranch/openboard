@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Everything is served from this site; nothing is loaded from elsewhere. 'wasm-unsafe-eval' lets code mode compile QuickJS. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'none'"
+    />
+    <title>OpenBoard live demo</title>
+    <meta name="description" content="Try OpenBoard in your browser: an infinite-canvas whiteboard and mockup editor with tools for AI agents (WebMCP)." />
+    <link rel="icon" href="../assets/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <noscript><p class="demo-noscript">The OpenBoard demo needs JavaScript.</p></noscript>
+    <div id="root"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

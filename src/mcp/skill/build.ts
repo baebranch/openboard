@@ -16,7 +16,8 @@ const SUMMARIES: Record<(typeof SKILL_TOPIC_IDS)[number], string> = {
   editing: 'create / update / delete / arrange / connect elements; selection rules',
   flowcharts: 'flow nodes, edges, Mermaid import, auto layout',
   export: 'formats, scopes, options, preview',
-  library: 'built-in and saved components',
+  library: 'built-in and saved components, device frames',
+  design: 'polished UI mockups: ui.create components, theme tokens, named styles, bindings, grid/wrap layout, preview + lint loop',
   'code-mode': 'how to use openboard_execute: the `ob` API (TypeScript declarations), examples, limits',
   actions: 'every action of openboard_call with its input schema',
 };

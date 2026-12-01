@@ -12,13 +12,16 @@
  * - Wrapped text with a hug height depends on its final width. The pass therefore repeats
  *   internally until stable (bounded), so a single call is idempotent.
  */
-import type { BoardDocument, Element, ElementId, FrameElement } from '../model/types';
+import type { BoardDocument, Element, ElementId, FrameElement, RegisteredFont } from '../model/types';
 import { round2 } from '../model/ranges';
-import { measure } from '../text/measure';
-import { runsToPlainText } from '../text/runs';
+import { textLayoutFor, textPadding } from '../text/layout';
+import { DETACH_FALLBACK } from '../tokens/references';
+import { resolveTokens } from '../tokens/resolve';
+import { tokenRefName } from '../tokens/validate';
 import type { TokenCollection } from '../tokens/types';
 import { resolveLayoutSpacing } from '../tokens/number-fields';
-import { arrangeStack } from './stack';
+import { arrangeStack, breakLines, gridCells, isGrid, orderStackChildren, rowGapOf } from './stack';
+import type { LayoutConfig } from './types';
 
 /** Upper bound for the internal settle loop. */
 const MAX_SETTLE_ROUNDS = 8;
@@ -41,7 +44,47 @@ function r2(v: number): number {
   return round2(v) + 0;
 }
 
-function settleOnce(elements: readonly Element[], tokens: TokenCollection | undefined): readonly Element[] {
+/** Clamps a hug or fill size to the element's `min*` / `max*` limits (a min above the max wins). */
+function limit(e: Element, axis: Axis, v: number): number {
+  const lo = axis === 'width' ? e.minWidth : e.minHeight;
+  const hi = axis === 'width' ? e.maxWidth : e.maxHeight;
+  let out = v;
+  if (hi !== undefined && out > hi) out = hi;
+  if (lo !== undefined && out < lo) out = lo;
+  return out;
+}
+
+/**
+ * Splits `space` among fill children, honouring each child's min/max: children whose share is
+ * clamped keep the clamped size and the rest is re-split among the others.
+ */
+function distributeFill(items: readonly Element[], axis: Axis, space: number): Map<ElementId, number> {
+  const out = new Map<ElementId, number>();
+  let open = items.slice();
+  let left = space;
+  for (let round = 0; round <= items.length && open.length > 0; round++) {
+    const share = Math.max(1, left / open.length);
+    const clamped = open.filter((e) => limit(e, axis, share) !== share);
+    if (clamped.length === 0) {
+      for (const e of open) out.set(e.id, Math.max(1, r2(share)));
+      return out;
+    }
+    for (const e of clamped) {
+      const v = Math.max(1, r2(limit(e, axis, share)));
+      out.set(e.id, v);
+      left -= v;
+    }
+    open = open.filter((e) => !clamped.includes(e));
+  }
+  return out;
+}
+
+function settleOnce(
+  elements: readonly Element[],
+  tokens: TokenCollection | undefined,
+  fonts: readonly RegisteredFont[],
+): readonly Element[] {
+  const resolvedTokens = tokens ? resolveTokens(tokens) : undefined;
   const byId = new Map<ElementId, Element>();
   const kids = new Map<ElementId, Element[]>();
   for (const e of elements) {
@@ -91,26 +134,56 @@ function settleOnce(elements: readonly Element[], tokens: TokenCollection | unde
     return m;
   };
 
-  /** Apply the Text_Measurer to a text element on its effective hug axes; keeps size on failure. */
+  /**
+   * Hug a text element to its text on its effective hug axes, using the Renderer's own text layout
+   * (font metrics, letter spacing, line height, paragraph spacing, max lines) plus the type's text padding.
+   * A hug width never wraps; shrink-to-fit is ignored while hugging (the box follows the text instead).
+   */
   const hugText = (e: TextElement, wMode: Mode, hMode: Mode): void => {
     if (wMode !== 'hug' && hMode !== 'hug') return;
     const c = cur(e.id) as TextElement;
-    const availableWidth = wMode !== 'hug' && c.textWrap === 'wrap' ? c.width : Infinity;
-    const out = measure({
-      text: runsToPlainText(c.runs),
-      fontFamily: c.fontFamily,
-      fontSize: c.fontSize,
-      fontWeight: c.fontWeight,
-      availableWidth,
-    });
-    if (!out.ok) return;
+    if (!(c.fontSize > 0)) return;
+    const pad = textPadding(c.type);
+    const family = resolveFamily(c.fontFamily);
+    const spec = { ...c, textFit: undefined, textWrap: wMode !== 'hug' && c.textWrap === 'wrap' ? ('wrap' as const) : ('none' as const) };
+    const out = textLayoutFor(c, spec, pad, family, fonts);
     const g: Partial<Record<Axis, number>> = {};
-    if (wMode === 'hug') g.width = Math.max(1, r2(out.value.widestLine));
-    if (hMode === 'hug') g.height = Math.max(1, r2(out.value.height));
+    if (wMode === 'hug') g.width = limit(c, 'width', Math.max(1, r2(out.widestLine + 2 * pad)));
+    if (hMode === 'hug') g.height = limit(c, 'height', Math.max(1, r2(out.height + 2 * pad)));
     setGeom(e.id, g);
   };
 
+  /** Font family with a Token_Reference resolved (a missing token falls back to sans-serif). */
+  const resolveFamily = (family: string): string => {
+    const name = tokenRefName(family);
+    if (name === undefined) return family;
+    return resolvedTokens?.fonts.get(name) ?? DETACH_FALLBACK.fonts;
+  };
+
   const guard = new Set<ElementId>();
+
+  /** Hug content size of Layout_Frame `f` along `axis` (children sizes already resolved). */
+  const hugContent = (f: LayoutFrame, list: readonly Element[], axis: Axis, layout: LayoutConfig, mainIsHug: boolean): number => {
+    if (list.length === 0) return 0;
+    if (isGrid(layout)) {
+      const cols = Math.min(layout.columns!, list.length);
+      if (axis === 'width') return cols * Math.max(...list.map((k) => cur(k.id).width)) + layout.gap * (cols - 1);
+      const { rows } = gridCells(layout.columns!, 0, layout.gap, list.length);
+      return rows.reduce((s, row) => s + Math.max(...row.map((i) => cur(list[i]!.id).height)), 0) + rowGapOf(layout) * (rows.length - 1);
+    }
+    const horizontal = layout.direction === 'horizontal';
+    const main = (axis === 'width') === horizontal;
+    const sizes = list.map((k) => cur(k.id)[axis]);
+    if (main) return sizes.reduce((s, v) => s + v, 0) + layout.gap * (sizes.length - 1);
+    if (layout.wrap !== true || mainIsHug) return Math.max(...sizes);
+    // Wrapping stack, cross axis: the lines at the frame's current main size.
+    const mainDim: Axis = horizontal ? 'width' : 'height';
+    const fc = cur(f.id);
+    const innerMain = horizontal ? fc.width - layout.padding.left - layout.padding.right : fc.height - layout.padding.top - layout.padding.bottom;
+    const ordered = orderStackChildren(list.map((k) => cur(k.id)), horizontal, true);
+    const lines = breakLines(ordered.map((c) => c[mainDim]), innerMain, layout.gap, true);
+    return lines.reduce((s, line) => s + Math.max(...line.map((i) => ordered[i]![axis])), 0) + rowGapOf(layout) * (lines.length - 1);
+  };
 
   /** Bottom-up: resolve hug sizes of `e` and everything arranged beneath it. */
   const hugPass = (e0: Element, parent: LayoutFrame | undefined): void => {
@@ -123,22 +196,18 @@ function settleOnce(elements: readonly Element[], tokens: TokenCollection | unde
       for (const k of list) hugPass(k, e0);
       const layout = resolveLayoutSpacing(e0.layout, tokens);
       const horizontal = layout.direction === 'horizontal';
+      const mainIsHug = (horizontal ? wMode : hMode) === 'hug';
       const g: Partial<Record<Axis, number>> = {};
-      for (const axis of ['width', 'height'] as const) {
+      // Main axis first: a wrapping stack's cross size depends on its main size.
+      const axes: Axis[] = horizontal ? ['width', 'height'] : ['height', 'width'];
+      for (const axis of axes) {
         if ((axis === 'width' ? wMode : hMode) !== 'hug') continue;
-        const main = (axis === 'width') === horizontal;
-        const sizes = list.map((k) => cur(k.id)[axis]);
-        let content = 0;
-        if (sizes.length > 0) {
-          content = main
-            ? sizes.reduce((s, v) => s + v, 0) + layout.gap * (sizes.length - 1)
-            : Math.max(...sizes);
-        }
+        const content = hugContent(e0, list, axis, layout, mainIsHug);
         const pad =
           axis === 'width' ? layout.padding.left + layout.padding.right : layout.padding.top + layout.padding.bottom;
-        g[axis] = Math.max(1, r2(content + pad));
+        g[axis] = limit(e0, axis, Math.max(1, r2(content + pad)));
+        setGeom(e0.id, g);
       }
-      setGeom(e0.id, g);
     } else if (isTextBearing(e0)) {
       hugText(e0, wMode, hMode);
     }
@@ -180,24 +249,68 @@ function settleOnce(elements: readonly Element[], tokens: TokenCollection | unde
       const innerMain = horizontal ? f.width - left - right : f.height - top - bottom;
       const innerCross = horizontal ? f.height - top - bottom : f.width - left - right;
 
-      const fillMain = list.filter((k) => mode(k, mainDim, f) === 'fill');
-      const fixedMain = list
-        .filter((k) => mode(k, mainDim, f) !== 'fill')
-        .reduce((s, k) => s + cur(k.id)[mainDim], 0);
-      const gaps = layout.gap * (list.length - 1);
-      const share = fillMain.length > 0 ? Math.max(1, r2((innerMain - fixedMain - gaps) / fillMain.length)) : 0;
-
-      for (const k of list) {
-        const g: Partial<Record<Axis, number>> = {};
-        if (mode(k, mainDim, f) === 'fill') g[mainDim] = share;
-        if (mode(k, crossDim, f) === 'fill') g[crossDim] = Math.max(1, r2(innerCross));
-        setGeom(k.id, g);
-        const c = cur(k.id);
-        // Wrapped text with a hug height depends on the width that was just resolved.
+      /** Wrapped text with a hug height depends on the width that was just resolved. */
+      const rehugText = (id: ElementId): void => {
+        const c = cur(id);
         if (isTextBearing(c) && c.textWrap === 'wrap') {
           const wm = mode(c, 'width', f);
           const hm = mode(c, 'height', f);
           if (hm === 'hug' && wm !== 'hug') hugText(c, wm, hm);
+        }
+      };
+      const stretches = (k: Element): boolean => k.alignSelf === 'stretch' && mode(k, crossDim, f) !== 'hug';
+
+      if (isGrid(layout)) {
+        const innerWidth = f.width - left - right;
+        const { colWidth, rows } = gridCells(layout.columns!, innerWidth, layout.gap, list.length);
+        for (const k of list) {
+          if (mode(k, 'width', f) === 'fill') setGeom(k.id, { width: Math.max(1, r2(limit(k, 'width', colWidth))) });
+          rehugText(k.id);
+        }
+        // Row height: the tallest child that does not fill or stretch vertically.
+        for (const row of rows) {
+          const items = row.map((i) => list[i]!);
+          const sized = items.filter((k) => mode(k, 'height', f) !== 'fill' && !stretches(k));
+          if (sized.length === 0) continue;
+          const rowHeight = Math.max(...sized.map((k) => cur(k.id).height));
+          for (const k of items) {
+            if (mode(k, 'height', f) === 'fill' || stretches(k)) setGeom(k.id, { height: Math.max(1, r2(limit(k, 'height', rowHeight))) });
+          }
+        }
+      } else {
+        const wrap = layout.wrap === true;
+        const fillMain = list.filter((k) => mode(k, mainDim, f) === 'fill');
+        if (wrap) {
+          // In a wrapping stack a main-axis fill child takes a whole line.
+          for (const k of fillMain) setGeom(k.id, { [mainDim]: Math.max(1, r2(limit(k, mainDim, innerMain))) });
+        } else if (fillMain.length > 0) {
+          const fixedMain = list
+            .filter((k) => mode(k, mainDim, f) !== 'fill')
+            .reduce((s, k) => s + cur(k.id)[mainDim], 0);
+          const gaps = layout.gap * (list.length - 1);
+          const shares = distributeFill(fillMain, mainDim, innerMain - fixedMain - gaps);
+          for (const k of fillMain) setGeom(k.id, { [mainDim]: shares.get(k.id)! });
+        }
+        for (const k of list) {
+          if (mode(k, crossDim, f) === 'fill') setGeom(k.id, { [crossDim]: Math.max(1, r2(limit(k, crossDim, innerCross))) });
+          rehugText(k.id);
+        }
+        const stretched = list.filter((k) => stretches(k) && mode(k, crossDim, f) !== 'fill');
+        if (stretched.length > 0) {
+          if (!wrap) {
+            for (const k of stretched) setGeom(k.id, { [crossDim]: Math.max(1, r2(limit(k, crossDim, innerCross))) });
+          } else {
+            // Stretch to the line's tallest non-stretching child.
+            const ordered = orderStackChildren(list.map((k) => cur(k.id)), horizontal, true);
+            const lines = breakLines(ordered.map((c) => c[mainDim]), innerMain, layout.gap, true);
+            for (const line of lines) {
+              const items = line.map((i) => ordered[i]!);
+              const sized = items.filter((c) => !stretched.some((s) => s.id === c.id));
+              const box = lines.length === 1 ? innerCross : sized.length > 0 ? Math.max(...sized.map((c) => c[crossDim])) : undefined;
+              if (box === undefined) continue;
+              for (const c of items) if (stretched.some((s) => s.id === c.id)) setGeom(c.id, { [crossDim]: Math.max(1, r2(limit(c, crossDim, box))) });
+            }
+          }
         }
       }
 
@@ -205,7 +318,7 @@ function settleOnce(elements: readonly Element[], tokens: TokenCollection | unde
         { width: f.width, height: f.height, x: f.x, y: f.y, layout: f.layout, ...(tokens ? { tokens } : {}) },
         list.map((k) => {
           const c = cur(k.id);
-          return { id: k.id, x: c.x, y: c.y, width: c.width, height: c.height };
+          return { id: k.id, x: c.x, y: c.y, width: c.width, height: c.height, ...(c.alignSelf ? { alignSelf: c.alignSelf } : {}) };
         }),
       );
       for (const k of list) {
@@ -235,7 +348,7 @@ export function runLayoutPass(doc: BoardDocument): { doc: BoardDocument; changed
   }
   let elements: readonly Element[] = doc.elements;
   for (let i = 0; i < MAX_SETTLE_ROUNDS; i++) {
-    const next = settleOnce(elements, doc.tokens);
+    const next = settleOnce(elements, doc.tokens, doc.fonts ?? []);
     if (next === elements) break;
     elements = next;
   }

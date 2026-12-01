@@ -18,7 +18,13 @@ const PRESETS: { name: string; width: number; height: number; radii: Radii; glyp
     radii: [12, 12, 0, 0],
     glyphs: ['arrow-left', 'arrow-right', 'refresh-cw', 'lock', 'ellipsis-vertical'],
   },
+  { name: 'iphone se', width: 375, height: 667, radii: [0, 0, 0, 0], glyphs: ['wifi', 'battery', 'bluetooth'] },
+  { name: 'android phone', width: 412, height: 915, radii: [28, 28, 28, 28], glyphs: ['wifi', 'battery', 'bluetooth'] },
+  { name: 'ipad pro', width: 1024, height: 1366, radii: [24, 24, 24, 24], glyphs: ['wifi', 'battery', 'bluetooth'] },
+  { name: 'desktop', width: 1920, height: 1080, radii: [0, 0, 0, 0], glyphs: [] },
 ];
+
+const slug = (name: string): string => entry(name).id.slice('builtin:'.length);
 
 const entry = (name: string) => BUILTIN_COMPONENTS.find((c) => c.name === name)!;
 
@@ -31,6 +37,7 @@ describe.each(PRESETS)('$name device preset', (p) => {
     expect(root.clipContent).toBe(true);
     expect(root.style.cornerRadii).toEqual(p.radii);
     const [tl, tr, br, bl] = root.style.cornerRadii as Radii;
+    if (p.radii.every((r) => r === 0)) return; // Square presets (iphone se, desktop).
     expect(tl).toBeGreaterThan(0);
     expect(tr).toBeGreaterThan(0);
     if (p.name === 'browser') expect([br, bl]).toEqual([0, 0]);
@@ -45,7 +52,7 @@ describe.each(PRESETS)('$name device preset', (p) => {
     expect(children.map((c) => c.name)).toEqual(p.glyphs);
     for (const c of children) {
       expect(c.type).toBe('icon');
-      expect(c.parentId).toBe(`${p.name}-root`);
+      expect(c.parentId).toBe(`${slug(p.name)}-root`);
     }
   });
 

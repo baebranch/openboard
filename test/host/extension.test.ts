@@ -82,7 +82,8 @@ describe('activation and agent surface', () => {
   it('registers exactly the five exposed LM tools when vscode.lm exists (registry stays at full size)', () => {
     start();
     expect([...harness.registeredTools.keys()].sort()).toEqual([...EXPOSED_TOOL_NAMES].sort());
-    expect(api.list()).toHaveLength(40);
+    // 40 tools, font.register/list/remove, board.lint, style.create/update/delete/list/apply and ui.create.
+    expect(api.list()).toHaveLength(50);
     expect(api.list().every((n) => n.startsWith('openboard.'))).toBe(true);
   });
 

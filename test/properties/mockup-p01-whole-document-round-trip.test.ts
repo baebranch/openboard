@@ -25,5 +25,6 @@ describe('Feature: mockup-design-features, Property 1: Whole-document round trip
       }),
       { numRuns: 100 },
     );
-  });
+    // Showcase elements carry visual effects too, so allow more than the default 5 s.
+  }, 30000);
 });

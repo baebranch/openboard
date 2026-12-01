@@ -39,7 +39,8 @@ const style = (over: Partial<ElementStyle> = {}): ElementStyle => ({
   stroke: 'theme:default',
   strokeWidth: 2,
   strokeStyle: 'solid',
-  opacity: 1,
+  // Opacity is a percentage (0..100); 1 would render the kit at 1% opacity.
+  opacity: 100,
   cornerRadius: 0,
   ...over,
 });
@@ -332,6 +333,18 @@ const browser = devicePreset('browser', 'browser', 1440, 900, [12, 12, 0, 0], [
   glyph('browser-root', 'browser-menu', 'ellipsis-vertical', 1404, 16),
 ]);
 
+/** Status bar glyphs (wifi, battery, bluetooth) right-aligned at the top of a `width`-wide device. */
+const statusGlyphs = (slug: string, width: number, top = 16): Element[] => [
+  glyph(`${slug}-root`, `${slug}-wifi`, 'wifi', width - 102, top),
+  glyph(`${slug}-root`, `${slug}-battery`, 'battery', width - 74, top),
+  glyph(`${slug}-root`, `${slug}-bluetooth`, 'bluetooth', width - 46, top),
+];
+
+const iphoneSe = devicePreset('iphone-se', 'iphone se', 375, 667, [0, 0, 0, 0], statusGlyphs('iphone-se', 375, 4));
+const android = devicePreset('android', 'android phone', 412, 915, [28, 28, 28, 28], statusGlyphs('android', 412, 8));
+const ipadPro = devicePreset('ipad-pro', 'ipad pro', 1024, 1366, [24, 24, 24, 24], statusGlyphs('ipad-pro', 1024, 12));
+const desktop = devicePreset('desktop', 'desktop', 1920, 1080, [0, 0, 0, 0], []);
+
 export const BUILTIN_COMPONENTS: readonly LibraryComponent[] = [
   button,
   inputField,
@@ -344,6 +357,10 @@ export const BUILTIN_COMPONENTS: readonly LibraryComponent[] = [
   phone,
   tablet,
   browser,
+  iphoneSe,
+  android,
+  ipadPro,
+  desktop,
   {
     id: 'builtin:device-outline',
     name: 'device outline',

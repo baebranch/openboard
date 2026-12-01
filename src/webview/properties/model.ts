@@ -3,6 +3,8 @@
  * parse/validate/commit state machine and update-op construction. No React here.
  */
 import { EDGE_LABEL_MAX, MOCKUP_FIELD_SPECS, type Element, type ElementType } from '../../core/model';
+import { BLEND_MODES, STROKE_ALIGNS, validateBlendMode, validateBlur, validateStrokeAlign } from '../../core/model/effects';
+import { TEXT_DECORATIONS, TEXT_FITS, TEXT_TRANSFORMS, TYPOGRAPHY_VALIDATORS } from '../../core/model/typography';
 import { PROPERTY_DESCRIPTORS } from '../../core/properties/descriptors';
 import { summarizeProperty } from '../../core/properties/mixed';
 import { validateProperty } from '../../core/properties/validate';
@@ -18,7 +20,21 @@ import {
 import { t } from '../i18n/t';
 
 /** `tokenColor` and `tokenFont` are color / font fields that can also hold a Token_Reference (Req 11.12). */
-export type FieldKind = 'number' | 'enum' | 'color' | 'text' | 'corners' | 'imageFill' | 'boolean' | 'tokenColor' | 'tokenFont' | 'icon';
+export type FieldKind =
+  | 'number'
+  | 'enum'
+  | 'color'
+  | 'text'
+  | 'corners'
+  | 'imageFill'
+  | 'boolean'
+  | 'tokenColor'
+  | 'tokenFont'
+  | 'icon'
+  | 'shadows'
+  | 'gradient'
+  | 'borders'
+  | 'dash';
 
 export interface FieldDef {
   readonly name: string;
@@ -40,14 +56,25 @@ export interface FieldDef {
   readonly prefixIcon?: string;
   /** Render an enum as a row of icon buttons instead of a dropdown. */
   readonly display?: 'segmented';
+  /** Committing empty text removes the stored value (the default applies again). */
+  readonly clearable?: boolean;
 }
 
 const TEXT_TYPES: readonly ElementType[] = ['text', 'sticky', 'flowNode'];
+/** Elements a Layout_Frame can arrange (every type with a box). */
+const BOX_TYPES: readonly ElementType[] = ['rectangle', 'ellipse', 'diamond', 'line', 'arrow', 'freehand', 'text', 'image', 'frame', 'sticky', 'flowNode', 'icon'];
 const ARROWS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'] as const;
 
 const FONT_WEIGHT_VALUES: readonly string[] = ['100', '200', '300', '400', '500', '600', '700', '800', '900'];
 
 const TEXT_WRAP_VALUES: readonly string[] = ['none', 'wrap'];
+
+const ALIGN_SELF_VALUES: readonly string[] = ['start', 'center', 'end', 'stretch'];
+
+/** Size limits (`minWidth`, ...): 1 to 100000, the element tools' range. */
+function sizeLimit(v: unknown): string | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 100_000 ? undefined : t('Size limits must be a number from 1 to 100000');
+}
 
 /** Extra (non-descriptor) properties handled by this module. */
 const EXTRA_VALIDATORS: Readonly<Record<string, (v: unknown) => string | undefined>> = {
@@ -63,7 +90,25 @@ const EXTRA_VALIDATORS: Readonly<Record<string, (v: unknown) => string | undefin
   sourceArrow: (v) => (typeof v === 'string' && (ARROWS as readonly string[]).includes(v) ? undefined : 'Invalid arrowhead'),
   targetArrow: (v) => (typeof v === 'string' && (ARROWS as readonly string[]).includes(v) ? undefined : 'Invalid arrowhead'),
   label: (v) => (typeof v === 'string' && v.length <= EDGE_LABEL_MAX ? undefined : `Label must be at most ${EDGE_LABEL_MAX} characters`),
+  strokeAlign: (v) => (validateStrokeAlign(v).ok ? undefined : t('Stroke position must be inside, center or outside')),
+  blendMode: (v) => (validateBlendMode(v).ok ? undefined : t('Unknown blend mode')),
+  letterSpacing: (v) => (TYPOGRAPHY_VALIDATORS['letterSpacing']!(v).ok ? undefined : t('Letter spacing must be a number from -50 to 200')),
+  lineHeight: (v) => (TYPOGRAPHY_VALIDATORS['lineHeight']!(v).ok ? undefined : t('Line height must be a number from 0.5 to 5')),
+  paragraphSpacing: (v) => (TYPOGRAPHY_VALIDATORS['paragraphSpacing']!(v).ok ? undefined : t('Paragraph spacing must be a number from 0 to 1000')),
+  maxLines: (v) => (TYPOGRAPHY_VALIDATORS['maxLines']!(v).ok ? undefined : t('Max lines must be a whole number from 1 to 1000')),
+  textTransform: (v) => (TYPOGRAPHY_VALIDATORS['textTransform']!(v).ok ? undefined : t('Unknown text case')),
+  textDecoration: (v) => (TYPOGRAPHY_VALIDATORS['textDecoration']!(v).ok ? undefined : t('Unknown text decoration')),
+  textFit: (v) => (TYPOGRAPHY_VALIDATORS['textFit']!(v).ok ? undefined : t('Text fit must be none or shrink')),
+  layerBlur: (v) => (validateBlur(v, 'layerBlur').ok ? undefined : t('Layer blur must be a number from 0 to 250')),
+  backgroundBlur: (v) => (validateBlur(v, 'backgroundBlur').ok ? undefined : t('Background blur must be a number from 0 to 250')),
+  alignSelf: (v) => (typeof v === 'string' && (ALIGN_SELF_VALUES as readonly string[]).includes(v) ? undefined : t('Align self must be start, center, end or stretch')),
+  minWidth: sizeLimit,
+  maxWidth: sizeLimit,
+  minHeight: sizeLimit,
+  maxHeight: sizeLimit,
 };
+
+const appliesOf = (name: string): readonly ElementType[] | undefined => MOCKUP_FIELD_SPECS.find((s) => s.name === name)?.appliesTo;
 
 export const FIELDS: readonly FieldDef[] = [
   { name: 'x', label: 'X', kind: 'number', prefix: 'X' },
@@ -93,6 +138,15 @@ export const FIELDS: readonly FieldDef[] = [
   { name: 'cornerRadii', label: t('Corner radii'), kind: 'corners', appliesTo: PROPERTY_DESCRIPTORS['cornerRadii']!.appliesTo },
   { name: 'imageFill', label: t('Image fill'), kind: 'imageFill', appliesTo: MOCKUP_FIELD_SPECS.find((s) => s.name === 'imageFill')!.appliesTo },
   { name: 'clipContent', label: t('Clip content'), kind: 'boolean', appliesTo: ['frame'] },
+  { name: 'blendMode', label: t('Blend mode'), kind: 'enum', values: BLEND_MODES, defaultValue: 'normal' },
+  { name: 'shadows', label: t('Shadows'), kind: 'shadows', appliesTo: appliesOf('shadows') },
+  { name: 'layerBlur', label: t('Layer blur'), kind: 'number', defaultValue: '0' },
+  { name: 'backgroundBlur', label: t('Background blur'), kind: 'number', appliesTo: appliesOf('backgroundBlur'), defaultValue: '0' },
+  { name: 'fillGradient', label: t('Fill gradient'), kind: 'gradient', appliesTo: appliesOf('fillGradient') },
+  { name: 'strokeGradient', label: t('Stroke gradient'), kind: 'gradient', appliesTo: appliesOf('strokeGradient') },
+  { name: 'strokeAlign', label: t('Stroke position'), kind: 'enum', values: STROKE_ALIGNS, appliesTo: appliesOf('strokeAlign'), defaultValue: 'center' },
+  { name: 'strokeDash', label: t('Dash and gap'), kind: 'dash', appliesTo: appliesOf('strokeDash') },
+  { name: 'borderWidths', label: t('Border sides'), kind: 'borders', appliesTo: appliesOf('borderWidths') },
   { name: 'name', label: t('Icon name'), kind: 'icon', appliesTo: ['icon'], minLength: 1, maxLength: 64 },
   { name: 'fontFamily', label: t('Font family'), kind: 'tokenFont', appliesTo: TEXT_TYPES, maxLength: 200 },
   { name: 'fontSize', label: 'Font size', kind: 'number', appliesTo: TEXT_TYPES, prefixIcon: 'fontSize' },
@@ -107,6 +161,14 @@ export const FIELDS: readonly FieldDef[] = [
     display: 'segmented',
     defaultValue: 'none',
   },
+  { name: 'letterSpacing', label: t('Letter spacing'), kind: 'number', appliesTo: TEXT_TYPES, defaultValue: '0', clearable: true },
+  { name: 'lineHeight', label: t('Line height'), kind: 'number', appliesTo: TEXT_TYPES, defaultValue: '1.2', clearable: true },
+  { name: 'paragraphSpacing', label: t('Paragraph spacing'), kind: 'number', appliesTo: TEXT_TYPES, defaultValue: '0', clearable: true },
+  { name: 'maxLines', label: t('Max lines'), kind: 'number', appliesTo: TEXT_TYPES, clearable: true },
+  { name: 'textTransform', label: t('Text case'), kind: 'enum', values: TEXT_TRANSFORMS, appliesTo: TEXT_TYPES, defaultValue: 'none' },
+  { name: 'textDecoration', label: t('Text decoration'), kind: 'enum', values: TEXT_DECORATIONS, appliesTo: TEXT_TYPES, defaultValue: 'none' },
+  { name: 'textFit', label: t('Text fit'), kind: 'enum', values: TEXT_FITS, appliesTo: TEXT_TYPES, defaultValue: 'none' },
+  { name: 'textGradient', label: t('Text gradient'), kind: 'gradient', appliesTo: TEXT_TYPES },
   {
     name: 'align',
     label: 'Text alignment',
@@ -117,6 +179,11 @@ export const FIELDS: readonly FieldDef[] = [
     defaultValue: 'left',
   },
   { name: 'baseWidth', label: 'Brush width', kind: 'number', appliesTo: ['freehand'], prefixIcon: 'strokeWidth' },
+  { name: 'alignSelf', label: t('Align self'), kind: 'enum', values: ALIGN_SELF_VALUES, appliesTo: BOX_TYPES },
+  { name: 'minWidth', label: t('Min width'), kind: 'number', appliesTo: BOX_TYPES, clearable: true },
+  { name: 'maxWidth', label: t('Max width'), kind: 'number', appliesTo: BOX_TYPES, clearable: true },
+  { name: 'minHeight', label: t('Min height'), kind: 'number', appliesTo: BOX_TYPES, clearable: true },
+  { name: 'maxHeight', label: t('Max height'), kind: 'number', appliesTo: BOX_TYPES, clearable: true },
   {
     name: 'routing',
     label: 'Routing',
@@ -145,11 +212,30 @@ export interface FieldSectionSpec {
  */
 export const FIELD_SECTIONS: readonly FieldSectionSpec[] = [
   { id: 'position', title: t('Position'), rows: [['x', 'y'], ['rotation']] },
-  { id: 'dimensions', title: t('Dimensions'), rows: [['width', 'height']] },
-  { id: 'appearance', title: t('Appearance'), rows: [['opacity', 'cornerRadius'], ['cornerRadii'], ['clipContent']] },
-  { id: 'text', title: t('Text'), rows: [['fontFamily'], ['fontSize', 'fontWeight'], ['textColor'], ['align', 'textWrap']] },
-  { id: 'fill', title: t('Fill'), rows: [['fill'], ['imageFill']] },
-  { id: 'stroke', title: t('Stroke'), rows: [['stroke'], ['strokeWidth', 'baseWidth'], ['strokeStyle']] },
+  { id: 'dimensions', title: t('Dimensions'), rows: [['width', 'height'], ['minWidth', 'maxWidth'], ['minHeight', 'maxHeight'], ['alignSelf']] },
+  { id: 'appearance', title: t('Appearance'), rows: [['opacity', 'cornerRadius'], ['cornerRadii'], ['blendMode'], ['clipContent']] },
+  {
+    id: 'text',
+    title: t('Text'),
+    rows: [
+      ['fontFamily'],
+      ['fontSize', 'fontWeight'],
+      ['textColor'],
+      ['align', 'textWrap'],
+      ['letterSpacing', 'lineHeight'],
+      ['paragraphSpacing', 'maxLines'],
+      ['textTransform', 'textDecoration'],
+      ['textFit'],
+      ['textGradient'],
+    ],
+  },
+  { id: 'fill', title: t('Fill'), rows: [['fill'], ['fillGradient'], ['imageFill']] },
+  {
+    id: 'stroke',
+    title: t('Stroke'),
+    rows: [['stroke'], ['strokeWidth', 'baseWidth'], ['strokeStyle'], ['strokeAlign'], ['strokeDash'], ['strokeGradient'], ['borderWidths']],
+  },
+  { id: 'effects', title: t('Effects'), rows: [['shadows'], ['layerBlur', 'backgroundBlur']] },
   { id: 'icon', title: t('Icon'), rows: [['name']] },
   { id: 'connector', title: t('Connector'), rows: [['routing'], ['sourceArrow', 'targetArrow'], ['label']] },
 ];
@@ -328,9 +414,14 @@ export function commitField(
   // Untouched mixed field: nothing to commit.
   if (state.mixed && text === state.draft && text === '') return { state };
   if (!state.mixed && text === state.committed && state.error === undefined) return { state };
+  const ids = elements.map((e) => e.id);
+  if (def.clearable && text.trim() === '') {
+    // Clearing removes the stored value; the field shows its default again.
+    const shown = def.defaultValue ?? '';
+    return { state: fieldReducer(state, { type: 'accept', text: shown }), op: buildUpdateOp(ids, { [def.name]: null }) };
+  }
   const r = commitValue(def, text, elements);
   if (!r.ok) return { state: fieldReducer(state, { type: 'reject', error: r.error }) };
-  const ids = elements.map((e) => e.id);
   const accepted = fieldReducer(state, { type: 'accept', text: displayText(r.value) });
   // Req 20.10: a size typed on a `hug` axis switches that axis to `fixed` in the same op (one undo entry).
   if ((def.name === 'width' || def.name === 'height') && elements.some((e) => e.sizing?.[def.name as 'width' | 'height'] === 'hug')) {

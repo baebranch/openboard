@@ -5,7 +5,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Asset, BoardDocument, ImageElement, Point, Viewport } from '../../core/model/types';
 import { boardToScreen } from '../../core/viewport';
-import { htmlToRuns, runsToHtml } from '../../core/text';
+import { cssFontStack, htmlToRuns, isRunColor, runsToHtml, RUN_COLOR_ATTR, RUN_WEIGHT_ATTR } from '../../core/text';
+import { DETACH_FALLBACK } from '../../core/tokens/references';
+import { resolveTokens } from '../../core/tokens/resolve';
+import { tokenRefName } from '../../core/tokens/validate';
 import { MAX_ALT_TEXT_LENGTH } from '../../core/image';
 import { dispatchOp } from '../ops';
 import { store } from '../store';
@@ -230,7 +233,7 @@ export function EditingLayer({ doc, vp, readOnly, selection, containerRef, toBoa
           if (files.length > 0) void importFiles(files, centerRef.current());
         }}
       />
-      {session && isTextBearing(editEl) && <TextEditor key={session.elementId} el={editEl} session={session} vp={vp} />}
+      {session && isTextBearing(editEl) && <TextEditor key={session.elementId} el={editEl} session={session} vp={vp} doc={doc} />}
       {!readOnly && !session && single && single.type === 'image' && (
         <ImageControls key={single.id} el={single} assets={doc.assets} vp={vp} />
       )}
@@ -248,16 +251,45 @@ function placeCaretAtEnd(div: HTMLElement): void {
   sel.addRange(r);
 }
 
-function TextEditor({ el, session, vp }: { el: TextBearing; session: EditSession; vp: Viewport }) {
+/**
+ * Shows run colors and weights carried by data attributes (runsToHtml) through CSSOM, which the strict
+ * webview CSP allows (inline `style=` markup would be blocked). Token colors resolve like the Renderer's.
+ */
+function applyRunStyles(div: HTMLElement, doc: BoardDocument | undefined): void {
+  const tokens = doc?.tokens ? resolveTokens(doc.tokens, doc.settings?.activeMode === 'dark' ? 'dark' : 'light') : undefined;
+  div.querySelectorAll<HTMLElement>(`[${RUN_COLOR_ATTR}]`).forEach((n) => {
+    const raw = n.getAttribute(RUN_COLOR_ATTR) ?? '';
+    if (!isRunColor(raw)) return;
+    const name = tokenRefName(raw);
+    const c = name === undefined ? raw : tokens?.colors.get(name);
+    if (typeof c === 'string') n.style.color = c;
+  });
+  div.querySelectorAll<HTMLElement>(`[${RUN_WEIGHT_ATTR}]`).forEach((n) => {
+    n.style.fontWeight = n.getAttribute(RUN_WEIGHT_ATTR) ?? '';
+  });
+}
+
+/** The element's font family with a Token_Reference resolved (as the Renderer resolves it). */
+function familyOf(family: string, doc: BoardDocument | undefined): string {
+  const name = tokenRefName(family);
+  if (name === undefined) return family;
+  const v = doc?.tokens ? resolveTokens(doc.tokens).fonts.get(name) : undefined;
+  return typeof v === 'string' ? v : DETACH_FALLBACK.fonts;
+}
+
+function TextEditor({ el, session, vp, doc }: { el: TextBearing; session: EditSession; vp: Viewport; doc?: BoardDocument }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const elRef = useRef(el);
   elRef.current = el;
+  const docRef = useRef(doc);
+  docRef.current = doc;
 
   useLayoutEffect(() => {
     const div = ref.current;
     if (!div) return;
     div.innerHTML = runsToHtml(el.runs); // escaped, whitelist-only markup
+    applyRunStyles(div, docRef.current);
     div.focus();
     placeCaretAtEnd(div);
     relayout();
@@ -277,8 +309,21 @@ function TextEditor({ el, session, vp }: { el: TextBearing; session: EditSession
     const a = inside ? offsetOf(div, sel!.anchorNode as Node, sel!.anchorOffset) : 0;
     const f = inside ? offsetOf(div, sel!.focusNode as Node, sel!.focusOffset) : 0;
     removeSoftBreaks(div);
-    const text = htmlToRuns(div.innerHTML).map((r) => r.text).join('');
-    insertSoftBreaks(div, softBreakOffsets(text, { fontFamily: cur.fontFamily, fontSize: cur.fontSize, fontWeight: cur.fontWeight, width: cur.width - 2 * textPadding(cur.type) }));
+    const runs = htmlToRuns(div.innerHTML);
+    const text = runs.map((r) => r.text).join('');
+    insertSoftBreaks(
+      div,
+      softBreakOffsets(text, {
+        runs,
+        fontFamily: familyOf(cur.fontFamily, docRef.current),
+        fontSize: cur.fontSize,
+        ...(cur.fontWeight !== undefined ? { fontWeight: cur.fontWeight } : {}),
+        width: cur.width - 2 * textPadding(cur.type),
+        ...(cur.letterSpacing !== undefined ? { letterSpacing: cur.letterSpacing } : {}),
+        ...(cur.textTransform !== undefined ? { textTransform: cur.textTransform } : {}),
+        registeredFonts: docRef.current?.fonts ?? [],
+      }),
+    );
     if (inside && sel) {
       const pa = positionAt(div, a);
       const pf = positionAt(div, f);
@@ -313,6 +358,7 @@ function TextEditor({ el, session, vp }: { el: TextBearing; session: EditSession
     const b = offsetOf(div, sel.focusNode as Node, sel.focusOffset);
     const next = toggleStyle(htmlToRuns(cleanHtml(div)), Math.min(a, b), Math.max(a, b), key);
     div.innerHTML = runsToHtml(next);
+    applyRunStyles(div, docRef.current);
     const from = positionAt(div, Math.min(a, b));
     const to = positionAt(div, Math.max(a, b));
     const r = document.createRange();
@@ -340,11 +386,15 @@ function TextEditor({ el, session, vp }: { el: TextBearing; session: EditSession
         width: el.width * vp.zoom,
         minHeight: el.height * vp.zoom,
         fontSize: el.fontSize * vp.zoom,
-        fontFamily: el.fontFamily,
+        fontFamily: cssFontStack(familyOf(el.fontFamily, doc)),
         textAlign: el.align,
         fontWeight: el.fontWeight,
+        letterSpacing: el.letterSpacing ? el.letterSpacing * vp.zoom : undefined,
+        textTransform: el.textTransform && el.textTransform !== 'none' ? el.textTransform : undefined,
+        textDecoration: el.textDecoration && el.textDecoration !== 'none' ? el.textDecoration : undefined,
+        lineHeight: el.lineHeight ?? (wrapOn ? 1.2 : undefined),
         // Wrap on: lines are pre-broken, so the browser must not break or reflow them (white-space: pre).
-        ...(wrapOn ? { whiteSpace: 'pre', overflowWrap: 'normal', padding: pad * vp.zoom, lineHeight: 1.2 } : {}),
+        ...(wrapOn ? { whiteSpace: 'pre', overflowWrap: 'normal', padding: pad * vp.zoom } : {}),
         transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
       }}
       onInput={() => {

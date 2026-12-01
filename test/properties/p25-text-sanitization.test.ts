@@ -50,33 +50,37 @@ const runArb = fc.record(
   { requiredKeys: ['text'] },
 );
 
-const ALLOWED_TAG = /^<\/?(b|i|u)>$|^<br>$/;
+/** b, i, u, s, br, and OpenBoard's own span carrying only a validated run color and/or weight. */
+const SPAN_OPEN = '<span(?: data-ob-color="(?:#[0-9a-fA-F]{3,8}|token:[A-Za-z0-9._-]{1,64})")?(?: data-ob-weight="[1-9]00")?>';
+const ALLOWED_TAG = new RegExp(`^<\\/?(b|i|u|s)>$|^<br>$|^${SPAN_OPEN}$|^<\\/span>$`);
 
 function tagsOf(html: string): string[] {
   return html.match(/<[^>]*>/g) ?? [];
 }
 
 describe('Feature: openboard, Property 25: Text content is sanitized', () => {
-  it('imported runs only carry text and bold/italic/underline flags', () => {
+  it('imported runs only carry text, style flags and a validated color / weight', () => {
     fc.assert(
       fc.property(hostileHtml, (html) => {
         for (const run of htmlToRuns(html)) {
-          expect(Object.keys(run).every((k) => ['text', 'bold', 'italic', 'underline'].includes(k))).toBe(true);
+          expect(Object.keys(run).every((k) => ['text', 'bold', 'italic', 'underline', 'strike', 'color', 'fontWeight'].includes(k))).toBe(true);
           expect(typeof run.text).toBe('string');
+          if (run.color !== undefined) expect(run.color).toMatch(/^(#[0-9a-fA-F]{3,8}|token:[A-Za-z0-9._-]{1,64})$/);
+          if (run.fontWeight !== undefined) expect(run.fontWeight % 100).toBe(0);
         }
       }),
       { numRuns: 200 },
     );
   });
 
-  it('rendered HTML of imported content has only b/i/u/br tags and no raw angle brackets in text', () => {
+  it('rendered HTML of imported content has only b/i/u/s/br tags (and validated run spans) and no raw angle brackets in text', () => {
     fc.assert(
       fc.property(hostileHtml, (html) => {
         const out = runsToHtml(htmlToRuns(html));
         const tags = tagsOf(out);
         expect(tags.every((t) => ALLOWED_TAG.test(t))).toBe(true);
         // Removing the whitelisted tags must leave no '<' or '>' at all.
-        const rest = out.replace(/<\/?(b|i|u)>|<br>/g, '');
+        const rest = out.replace(new RegExp(`<\\/?(b|i|u|s)>|<br>|${SPAN_OPEN}|<\\/span>`, 'g'), '');
         expect(rest).not.toMatch(/[<>]/);
         expect(out).not.toMatch(/<[^>]*\son\w+\s*=/i);
         expect(out).not.toMatch(/<script/i);

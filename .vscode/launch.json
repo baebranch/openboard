@@ -9,6 +9,28 @@
       "outFiles": ["${workspaceFolder}/dist/**/*.js"],
       "sourceMaps": true,
       "preLaunchTask": "openboard: build"
+    },
+    {
+      "name": "Demo Site",
+      "type": "chrome",
+      "request": "launch",
+      "runtimeExecutable": "${input:browser}",
+      "url": "http://localhost:5173/openboard/demo/",
+      "pathMapping": { "/openboard/": "${workspaceFolder}/dist-site/" },
+      "sourceMaps": true,
+      "preLaunchTask": "openboard: serve site"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "browser",
+      "description": "Please select a browser:",
+      "default": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+      "type": "pickString",
+      "options": [
+        { "label": "Chrome", "value": "stable" },
+        { "label": "Edge", "value": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" }
+      ]
     }
   ]
 }

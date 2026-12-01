@@ -25,7 +25,7 @@ import { boardToScreen, screenToBoard, zoomToFit } from '../../core/viewport';
 import { viewportForWheel } from './wheel';
 import { dispatchOp, postSelection, postViewport } from '../ops';
 import { useWebviewState } from '../store';
-import { setActiveTool, setSelection, uiState, useUiState, type ToolId } from '../uiState';
+import { connectionPointsVisible, setActiveTool, setSelection, uiState, useUiState, type ToolId } from '../uiState';
 import { ElementEdge, ElementNode } from './ElementNode';
 import {
   angleDeg,
@@ -95,7 +95,7 @@ export function Canvas() {
   if (!doc) return null;
   return (
     <ReactFlowProvider>
-      <CanvasInner doc={doc} gridSpacing={settings?.gridSpacing} readOnly={readOnly} />
+      <CanvasInner doc={doc} gridSpacing={settings?.gridSpacing} showConnectionPoints={settings?.showConnectionPoints} readOnly={readOnly} />
     </ReactFlowProvider>
   );
 }
@@ -103,12 +103,40 @@ export function Canvas() {
 interface InnerProps {
   doc: BoardDocument;
   gridSpacing: number | undefined;
+  /** The `openboard.showConnectionPoints` setting. */
+  showConnectionPoints?: boolean | undefined;
   readOnly: boolean;
 }
 
-function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
+function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: InnerProps) {
   const rf = useReactFlow();
-  const { activeTool, selection } = useUiState();
+  const ui = useUiState();
+  const { activeTool, selection } = ui;
+  const handlesShown = connectionPointsVisible(ui, showConnectionPoints);
+
+  // Alt (Option) held with focus outside a text field shows the connector drag points until it is
+  // released. Alt is not bound to anything else on the canvas; chords such as Alt+Left still pass through.
+  useEffect(() => {
+    const down = (e: KeyboardEvent): void => {
+      if (e.key !== 'Alt' || isEditable(e.target)) return;
+      // A lone Alt press would otherwise move focus to the IDE menu bar on Windows and Linux.
+      e.preventDefault();
+      uiState.setAltHeld(true);
+    };
+    const up = (e: KeyboardEvent): void => {
+      if (e.key === 'Alt' || !e.altKey) uiState.setAltHeld(false);
+    };
+    const reset = (): void => uiState.setAltHeld(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', reset);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', reset);
+      reset();
+    };
+  }, []);
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1200, height: 800 });
   const initialViewport = useRef<Viewport>(doc.viewport).current;
@@ -117,6 +145,8 @@ function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
   const [previews, setPreviews] = useState<ReadonlyMap<string, ElementPreview>>(EMPTY_PREVIEWS);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** Element under the pointer (select tool); drawn with a thin hover outline. */
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const spaceDown = useRef(false);
   const gestureCancel = useRef<(() => void) | undefined>(undefined);
   const selectionRef = useRef(selection);
@@ -578,6 +608,15 @@ function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
     return out;
   }, [selection, byId, previews]);
 
+  // Hover outline: a thin box around the element under the pointer, unless it is already selected
+  // (the selection box is drawn thicker) or a gesture is previewing new geometry.
+  const hoverOutline = useMemo(() => {
+    if (hoverId === null || selectionSet.has(hoverId) || previews.size > 0) return undefined;
+    const el = byId.get(hoverId);
+    if (!el || el.type === 'edge') return undefined;
+    return { x: el.x, y: el.y, width: el.width, height: el.height, rotation: el.rotation ?? 0 };
+  }, [hoverId, selectionSet, previews, byId]);
+
   const startResize = (e: ReactPointerEvent, handle: HandleId): void => {
     e.stopPropagation();
     e.preventDefault();
@@ -631,7 +670,7 @@ function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
   return (
     <div
       ref={containerRef}
-      className={`ob-canvas ob-tool-${activeTool}`}
+      className={`ob-canvas ob-tool-${activeTool}${handlesShown && nodesInteractive ? ' ob-show-handles' : ''}`}
       data-tool={activeTool}
       onPointerDown={onContainerPointerDown}
     >
@@ -660,6 +699,8 @@ function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
         connectionMode={ConnectionMode.Loose}
         onMove={(_e, v) => applyViewport(v)}
         onNodeClick={(e, n) => clickSelect(e, n.id)}
+        onNodeMouseEnter={(_e, n) => setHoverId(n.id)}
+        onNodeMouseLeave={(_e, n) => setHoverId((cur) => (cur === n.id ? null : cur))}
         onEdgeClick={(e, ed) => clickSelect(e, ed.id)}
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
@@ -667,6 +708,7 @@ function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         proOptions={{ hideAttribution: false }}
+        attributionPosition="bottom-left"
       >
         {gridOn && <Background variant={BackgroundVariant.Dots} gap={spacing} size={1.5} />}
       </ReactFlow>
@@ -680,6 +722,19 @@ function CanvasInner({ doc, gridSpacing, readOnly }: InnerProps) {
         {draft && <DraftShape draft={draft} vp={vp} />}
       </svg>
 
+      {activeTool === 'select' && hoverOutline && (
+        <div
+          className="ob-hover-outline"
+          data-testid="hover-outline"
+          style={{
+            left: boardToScreen(vp, hoverOutline).x,
+            top: boardToScreen(vp, hoverOutline).y,
+            width: hoverOutline.width * vp.zoom,
+            height: hoverOutline.height * vp.zoom,
+            ...(hoverOutline.rotation ? { transform: `rotate(${hoverOutline.rotation}deg)` } : {}),
+          }}
+        />
+      )}
       {activeTool === 'select' && selOutlines.map((o) => (
         <div
           key={o.id}

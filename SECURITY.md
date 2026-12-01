@@ -7,7 +7,7 @@ Security fixes are provided for the latest released version.
 ## Reporting a vulnerability
 
 Please do not open a public issue for security problems. Use GitHub's
-[private vulnerability reporting](https://github.com/openboard-dev/openboard/security/advisories/new)
+[private vulnerability reporting](https://github.com/baebranch/openboard/security/advisories/new)
 for this repository and include:
 
 - a description of the issue and its impact,

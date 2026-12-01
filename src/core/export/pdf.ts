@@ -1,4 +1,5 @@
-import { deflateSync } from 'node:zlib';
+// zlib stream (RFC 1950) for /FlateDecode, in pure JS so it runs in Node hosts and the web demo.
+import { zlibSync as deflateSync } from 'fflate';
 
 /** A JPEG-encoded page (embedded as a DCT stream). */
 export interface PdfJpegPage {

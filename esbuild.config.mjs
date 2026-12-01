@@ -21,6 +21,8 @@ const host = {
   target: 'node18',
   external: ['vscode'],
   alias: quickjsAlias,
+  // Bundled web fonts (src/shared/bundled-fonts.ts) are inlined as base64 for export embedding.
+  loader: { '.woff2': 'base64' },
   sourcemap: true,
   minify,
 };
@@ -36,8 +38,8 @@ const webview = {
   sourcemap: true,
   minify,
   jsx: 'automatic',
-  // Imported CSS is emitted next to the script as dist/webview.css.
-  loader: { '.css': 'css' },
+  // Imported CSS is emitted next to the script as dist/webview.css; bundled web fonts are inlined as base64.
+  loader: { '.css': 'css', '.woff2': 'base64' },
   define: { 'process.env.NODE_ENV': JSON.stringify(minify ? 'production' : 'development') },
   // Build-time standalone Ajv validators (no runtime eval); produced by scripts/build-schemas.mjs.
   alias: { 'openboard-validators': './dist/validators.js' },
@@ -56,6 +58,7 @@ const mcp = {
   format: 'cjs',
   target: 'node18',
   alias: quickjsAlias,
+  loader: { '.woff2': 'base64' },
   sourcemap: true,
   minify,
   banner: { js: '#!/usr/bin/env node' },

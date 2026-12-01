@@ -137,7 +137,7 @@ describe('core extra tools', () => {
   });
 
   it('built-in kit masters use Auto Layout; changing instance text resizes it in one undo step (Req 16.9, 16.10)', async () => {
-    const devices = ['phone', 'tablet', 'browser'];
+    const devices = ['phone', 'tablet', 'browser', 'iphone se', 'android phone', 'ipad pro', 'desktop'];
     for (const c of BUILTIN_COMPONENTS.filter((b) => b.elements[0]!.type === 'frame' && !devices.includes(b.name))) {
       expect((c.elements[0] as any).layout, c.name).toBeDefined();
     }

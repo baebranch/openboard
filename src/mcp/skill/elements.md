@@ -28,6 +28,46 @@ Style properties may be given flat on the element (`{ type: "rectangle", fill: "
   { "imageFill": { "assetId": "<assetId>", "fit": "contain" } }
   ```
 
+## Visual effects
+
+Use these instead of faking depth with extra rectangles. They render the same on the canvas and in SVG, PNG and PDF exports. All are optional; set any of them to `null` in an update to remove it. Colors in effects (shadow `color`, gradient stop `color`) are hex (`#rrggbb` or `#rrggbbaa`) or a color token reference `"token:<name>"`, which follows the token mode (not `theme:default`). Using any effect saves the board as schema version 3.
+
+- `shadows`: up to 8 `{ type, x, y, blur, spread, color, opacity? }`. `type` is `"drop"` (beneath the element) or `"inner"` (inside it, above the fill). `x`/`y` offset (-1000 to 1000), `blur` (0 to 500, a CSS-style blur radius), `spread` (-500 to 500), `opacity` 0 to 100 (default 100, multiplies any alpha in `color`). The first shadow sits closest to the element. Valid on `rectangle`, `ellipse`, `diamond`, `frame`, `sticky`, `flowNode`. Shadows follow the exact outline, including `cornerRadii`.
+- `fillGradient`: `{ type, angle?, center?, stops }`, painted instead of the flat `fill`. `type` is `"linear"`, `"radial"` or `"angular"` (conic). `stops` holds 2 to 16 `{ offset, color, opacity? }` with `offset` 0 to 1. `angle` is in degrees: 0 runs left to right, 90 (the default) top to bottom; on an angular gradient it rotates the start, which is at the top. `center` (`{ x, y }`, fractions 0 to 1, default 0.5, 0.5) places radial and angular gradients. Same element types as `shadows`.
+- `strokeGradient`: same shape, painted instead of the stroke color. Also valid on `line` and `arrow`. An angular stroke gradient renders as its first stop.
+- `strokeAlign`: `"inside"`, `"center"` (default) or `"outside"`. Inside keeps the stroke within the box, which is what UI cards and inputs want.
+- `borderWidths`: `[top, right, bottom, left]`, each 0 to 100. Draws an inside border with different widths per side (a `0` side has no border) in the stroke color or `strokeGradient`, following the corner radii. Overrides `strokeWidth`, `strokeAlign` and dashes. Valid on `rectangle`, `frame`, `sticky`, `flowNode`. Use `[0, 0, 1, 0]` for a bottom divider.
+- `strokeDash`: `[dash, gap]` (each 0 to 1000) for a custom dash pattern; overrides the pattern implied by `strokeStyle`. Also valid on `line`, `arrow`, `icon` and `edge`.
+- `blendMode`: `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference` or `exclusion`. Valid on every type. Combine with `opacity` for tinted overlays.
+- `layerBlur`: blurs the whole element, a CSS blur radius from 0 to 250. Valid on every type. Useful for soft glows behind content.
+- `backgroundBlur`: frosted glass, 0 to 250. Blurs whatever is behind the element inside its outline (corner radii included). Combine it with a translucent fill such as `#ffffff99` (light) or `#0f172a99` (dark), and usually an inside hairline stroke. Valid on the same types as `shadows`. In exports only exported elements beneath it are blurred.
+
+  ```json
+  { "type": "rectangle", "width": 320, "height": 64, "cornerRadius": 16, "fill": "#ffffff99",
+    "backgroundBlur": 20, "stroke": "#ffffff66", "strokeWidth": 1, "strokeAlign": "inside" }
+  ```
+
+`cornerRadius` / `cornerRadii` give rounded corners on every rect-like type; ellipses and diamonds keep their own outline.
+
+  A soft elevated card with a subtle top-to-bottom gradient and an inside hairline:
+
+  ```json
+  { "type": "rectangle", "width": 320, "height": 180, "cornerRadius": 16,
+    "fill": "#ffffff", "stroke": "#e5e7eb", "strokeWidth": 1, "strokeAlign": "inside",
+    "fillGradient": { "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#ffffff" }, { "offset": 1, "color": "#f8fafc" }] },
+    "shadows": [
+      { "type": "drop", "x": 0, "y": 1, "blur": 2, "spread": 0, "color": "#0f172a", "opacity": 8 },
+      { "type": "drop", "x": 0, "y": 8, "blur": 24, "spread": -4, "color": "#0f172a", "opacity": 12 }
+    ] }
+  ```
+
+  A pressed input with an inner shadow and only a bottom border:
+
+  ```json
+  { "type": "rectangle", "width": 280, "height": 40, "cornerRadius": 8, "fill": "#f1f5f9", "stroke": "#6366f1",
+    "borderWidths": [0, 0, 2, 0], "shadows": [{ "type": "inner", "x": 0, "y": 1, "blur": 3, "spread": 0, "color": "#000000", "opacity": 12 }] }
+  ```
+
 ## Layout and sizing
 
 A `frame` may carry `layout`, which turns it into a Layout_Frame that arranges its direct children in a stack. `layout` must be given complete (every key is required, unknown keys are rejected); `layout: null` in an update removes it and leaves the children where they are.
@@ -37,6 +77,11 @@ A `frame` may carry `layout`, which turns it into a Layout_Frame that arranges i
 - `padding`: `{ top, right, bottom, left }`, each a number from 0 to 1000 or `"token:<name>"`.
 - `mainAlign`: `"start"` | `"center"` | `"end"` | `"spaceBetween"` (along the stack direction).
 - `crossAlign`: `"start"` | `"center"` | `"end"` (across it).
+- Optional: `wrap: true` (wrap onto new lines), `rowGap` (space between lines or grid rows, default `gap`; number or token), `mode: "grid"` with `columns` (1 to 100; required for a grid). See topic `design`.
+
+Children of a Layout_Frame may also set `alignSelf` (`start` | `center` | `end` | `stretch`, overriding `crossAlign`) and `minWidth` / `maxWidth` / `minHeight` / `maxHeight` (limits on `hug` and `fill` sizes). Children of a frame without layout may set `constraints: { horizontal, vertical }` (`left` | `right` | `leftRight` | `center` | `scale`, `top` | `bottom` | `topBottom` | `center` | `scale`) to follow the frame when its size changes.
+
+Any element may carry `styleRefs` (links to named styles: `{ text?, effect?, fill?, stroke?, textColor? }`) and `bindings` (numeric properties bound to number tokens: `{ cornerRadius: "token:radius-md" }`). Both are explained in topic `design`; `null` removes one entry or, for the whole map, all of them.
 
 Defaults used by the editor when enabling layout: horizontal, gap 0, padding 0 on every side, `start` and `start`.
 
@@ -62,7 +107,7 @@ Position, `width` and `height` of arranged children (and of `hug` / `fill` axes)
 
 ## Text
 
-`text`, `sticky` and `flowNode` hold rich text in `runs: [{ text, bold?, italic?, underline? }]`. As a shortcut pass `text: "Hello"` on create or update (replaces all runs). Also `fontFamily`, `fontSize`, `align`.
+`text`, `sticky` and `flowNode` hold rich text in `runs: [{ text, bold?, italic?, underline?, strike?, color?, fontWeight? }]`. A run's `color` (hex or `token:<name>`) and `fontWeight` (100 to 900, step 100) override the element's for that run, so one text element can mix weights and colors (for example a bold price next to a muted unit). As a shortcut pass `text: "Hello"` on create or update (replaces all runs). Also `fontFamily`, `fontSize`, `align`.
 
 `fontWeight` (integer 100 to 900 in steps of 100) and `textColor` (`"theme:default"` or a hex color, the same forms as `style.fill`) apply to `text`, `sticky` and `flowNode`. `textColor: "theme:default"` follows the active theme; an explicit hex color is not remapped on theme change.
 
@@ -72,9 +117,40 @@ Position, `width` and `height` of arranged children (and of `hug` / `fill` axes)
   { "type": "sticky", "width": 160, "height": 120, "text": "A long note that wraps inside the sticky", "textWrap": "wrap" }
   ```
 
+### Typography
+
+All optional on `text`, `sticky` and `flowNode`; set `null` to remove one.
+
+- `letterSpacing`: extra space after every character, -50 to 200 canvas units (default 0). Small negative values (-0.2 to -0.5) tighten large headings.
+- `lineHeight`: multiple of the font size, 0.5 to 5 (default 1.2).
+- `paragraphSpacing`: extra space after each explicit newline, 0 to 1000.
+- `textTransform`: `none` | `uppercase` | `lowercase` | `capitalize`. Only the display and measurement change; the stored text keeps its case.
+- `textDecoration`: `none` | `underline` | `line-through` for the whole text.
+- `maxLines`: integer 1 to 1000. Longer text is cut and the last shown line ends with an ellipsis (…). Use with `textWrap: "wrap"` for card descriptions and table cells.
+- `textFit`: `shrink` lowers the rendered font size (to a minimum of 1) until the text fits the element box; the stored `fontSize` is unchanged.
+- `textGradient`: gradient text, the same shape as `fillGradient`. An angular gradient renders as linear along its angle. Runs with their own `color` keep it.
+
+  ```json
+  { "type": "text", "width": 320, "height": 40, "fontFamily": "Inter", "fontSize": 32, "fontWeight": 700, "letterSpacing": -0.5,
+    "textGradient": { "type": "linear", "angle": 0, "stops": [{ "offset": 0, "color": "#6366f1" }, { "offset": 1, "color": "#ec4899" }] },
+    "runs": [{ "text": "Ship faster " }, { "text": "today", "fontWeight": 800 }] }
+  ```
+
+### Fonts
+
+Use a bundled family for anything that must look the same everywhere: `Inter`, `Roboto`, `Open Sans` or `Poppins` (weights 400, 500, 600, 700; Latin characters). They ship with OpenBoard, render on the canvas and in every export (embedded in SVG, PNG and PDF), and measure with their real advance widths. Generic CSS families (`sans-serif`, `serif`, `monospace`, `system-ui`) are always available.
+
+Any other family renders only where it is installed, and falls back to `sans-serif` (never to serif) elsewhere. When a create or update sets a font that is not bundled, registered or installed, the result has a `warnings` array that names the elements and the font. To use a brand font everywhere, register its file with the board:
+
+```json
+{ "action": "font.register", "input": { "data": "<base64 .ttf, .otf, .woff or .woff2>" } }
+```
+
+Family, weight and style come from the file (override with `family`, `weight`, `style`). The file is stored in the board, embedded in exports and measured with its own metrics. `font.list` shows the bundled, registered and generic families; `font.remove` deletes registered faces.
+
 ### Text_Measurer
 
-`measure({ text, fontFamily, fontSize, fontWeight?, availableWidth })` in `src/core/text` returns `{ ok: true, value: { lines, widestLine, height } }` or `{ ok: false, error }`. It is pure and deterministic: it uses a built-in glyph-width table for printable ASCII (1.0em for other characters), not real font metrics, so results are identical in every bundle and in code mode and are an estimate of rendered width. Line height is 1.2 times `fontSize`. `fontSize` must be a finite number above 0 and `availableWidth` finite or `Infinity` (no wrapping); otherwise it returns an error. A width narrower than one character yields one character per line. Use it to size an element to its wrapped text before creating it.
+`measure({ text, fontFamily, fontSize, fontWeight?, availableWidth, letterSpacing?, lineHeight?, paragraphSpacing?, textTransform?, maxLines? })` in `src/core/text` returns `{ ok: true, value: { lines, widestLine, height, truncated, approximate } }` or `{ ok: false, error }`. It uses the same layout as the Renderer and the auto-layout `hug` sizing. Bundled and registered families measure with their real advance widths (kerning is not applied, so widths are within a few percent of the browser). Other families use a built-in glyph table and report `approximate: true`. `fontSize` must be a finite number above 0 and `availableWidth` finite or `Infinity` (no wrapping).
 
 ## Notes per type
 

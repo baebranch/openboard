@@ -28,9 +28,10 @@ export function resolveSpacing(value: Spacing, tokens: TokenCollection | undefin
 
 /** Returns the layout with gap and padding as numbers; the same object when they already are. */
 export function resolveLayoutSpacing(layout: LayoutSpec, tokens: TokenCollection | undefined): LayoutConfig {
-  const { gap, padding } = layout;
+  const { gap, padding, rowGap } = layout;
   if (
     typeof gap === 'number' &&
+    (rowGap === undefined || typeof rowGap === 'number') &&
     typeof padding.top === 'number' &&
     typeof padding.right === 'number' &&
     typeof padding.bottom === 'number' &&
@@ -38,8 +39,11 @@ export function resolveLayoutSpacing(layout: LayoutSpec, tokens: TokenCollection
   ) {
     return layout as LayoutConfig;
   }
+  const { rowGap: _rg, ...rest } = layout;
+  void _rg;
   return {
-    ...layout,
+    ...rest,
+    ...(rowGap !== undefined ? { rowGap: resolveSpacing(rowGap, tokens) } : {}),
     gap: resolveSpacing(gap, tokens),
     padding: {
       top: resolveSpacing(padding.top, tokens),

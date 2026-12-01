@@ -5,6 +5,7 @@
  */
 import { elementDocs, propLines, type ElementDocs } from './element-docs';
 import type { HostCallResult } from './sandbox';
+import { UI_COMPONENTS, UI_SIZES, UI_VARIANTS } from '../core/ui/components';
 
 export const TOOL_PREFIX = 'openboard.';
 
@@ -15,6 +16,7 @@ export const TOOL_PREFIX = 'openboard.';
  * from the global object, defines `console` and a frozen `ob`. Everything else lives host-side.
  */
 export const GUEST_PRELUDE = `(function () {
+  var UI_KINDS = ${JSON.stringify(UI_COMPONENTS)};
   var hostCall = globalThis.__ob_call;
   var hostLog = globalThis.__ob_log;
   delete globalThis.__ob_call;
@@ -47,7 +49,12 @@ export const GUEST_PRELUDE = `(function () {
       summary: function () { return call('summary', [path]); },
       query: function (q) { return call('query', [path, q]); },
       get: function (id) { return call('get', [path, id]); },
-      create: function (els) { return call('create', [path, els]); },
+      create: async function (els) {
+        var r = await call('create', [path, els]);
+        if (Array.isArray(r)) return r;
+        r.warnings.forEach(function (w) { hostLog('warn', w); });
+        return r.ids;
+      },
       update: function (ids, set) { return call('update', [path, ids, set]); },
       remove: function (ids) { return call('remove', [path, ids]); },
       arrange: function (action, opts) { return call('arrange', [path, action, opts]); },
@@ -73,6 +80,24 @@ export const GUEST_PRELUDE = `(function () {
       searchIcons: function (keyword) { return call('searchIcons', [path, keyword]); },
       viewport: function (opts) { return call('viewport', [path, opts]); },
       export: function (opts) { return call('export', [path, opts]); },
+      preview: function (opts) { return call('preview', [path, opts]); },
+      lint: function (opts) { return call('lint', [path, opts]); },
+      batch: function (ops, opts) { return call('batch', [path, ops, opts]); },
+      attempt: async function (fn) {
+        try { return { ok: true, value: await fn() }; }
+        catch (e) { return { ok: false, error: { code: e && e.code ? e.code : 'script_error', message: e && e.message ? e.message : String(e) } }; }
+      },
+      fonts: function () { return call('fonts', [path]); },
+      registerFont: function (input) { return call('registerFont', [path, input]); },
+      styles: function (opts) { return call('styles', [path, opts]); },
+      createStyle: function (input) { return call('createStyle', [path, input]); },
+      updateStyle: function (input) { return call('updateStyle', [path, input]); },
+      deleteStyle: function (input) { return call('deleteStyle', [path, input]); },
+      applyStyle: function (input) { return call('applyStyle', [path, input]); },
+      ui: Object.freeze(UI_KINDS.reduce(function (o, k) {
+        o[k] = function (props) { return call('ui', [path, k, props]); };
+        return o;
+      }, {})),
       save: function () { return call('save', [path]); },
     });
   }
@@ -167,7 +192,8 @@ export function createDispatcher(options: DispatcherOptions): (method: string, a
     async create([p, els]) {
       const elements = Array.isArray(els) ? els : [els];
       const r = await run('element.create', { ...on(p), elements });
-      return r.ids;
+      // Warnings (for example a font that renders as sans-serif) ride along; the sandbox logs them.
+      return Array.isArray(r.warnings) && r.warnings.length > 0 ? { ids: r.ids, warnings: r.warnings } : r.ids;
     },
     update: ([p, ids, set]) => run('element.update', { ...on(p), ids: asIds(ids, 'ids'), set: optObj(set, 'set') }),
     remove: ([p, ids]) => run('element.delete', { ...on(p), ids: asIds(ids, 'ids') }),
@@ -224,6 +250,33 @@ export function createDispatcher(options: DispatcherOptions): (method: string, a
     },
     viewport: ([p, opts]) => run('viewport', { ...on(p), ...optObj(opts, 'opts') }),
     export: ([p, opts]) => run('export', { ...on(p), ...optObj(opts, 'opts') }),
+    async preview([p, opts]) {
+      // The image itself cannot be shown from inside a script; return its size, snapshot and changes.
+      const r = await run('board.preview', { ...on(p), ...optObj(opts, 'opts') });
+      const { data: _data, ...rest } = r;
+      void _data;
+      return rest;
+    },
+    lint: ([p, opts]) => run('board.lint', { ...on(p), ...optObj(opts, 'opts') }),
+    batch([p, ops, opts]) {
+      if (!Array.isArray(ops)) throw new ObError('invalid_input', 'batch(operations): operations must be an array of { tool, input }');
+      const operations = ops.map((op, i) => {
+        if (!isObj(op) || typeof op.tool !== 'string') throw new ObError('invalid_input', `batch: operations[${i}] must be { tool, input }`);
+        return { tool: toolName(op.tool), ...(op.input !== undefined ? { input: optObj(op.input, `operations[${i}].input`) } : {}) };
+      });
+      return run('batch', { ...on(p), operations, ...optObj(opts, 'opts') });
+    },
+    fonts: ([p]) => run('font.list', on(p)),
+    registerFont: ([p, i]) => run('font.register', { ...on(p), ...optObj(i, 'input') }),
+    styles: ([p, o]) => run('style.list', { ...on(p), ...optObj(o, 'opts') }),
+    createStyle: ([p, i]) => run('style.create', { ...on(p), ...optObj(i, 'input') }),
+    updateStyle: ([p, i]) => run('style.update', { ...on(p), ...optObj(i, 'input') }),
+    deleteStyle: ([p, i]) => run('style.delete', { ...on(p), ...optObj(i, 'input') }),
+    applyStyle: ([p, i]) => run('style.apply', { ...on(p), ...optObj(i, 'input') }),
+    ui([p, kind, props]) {
+      if (typeof kind !== 'string') throw new ObError('invalid_input', 'ui.<component>(props): unknown component');
+      return run('ui.create', { ...on(p), ...optObj(props, 'props'), component: kind });
+    },
     save: ([p]) => run('board.save', on(p)),
     call([tool, input]) {
       if (typeof tool !== 'string' || tool.length === 0) throw new ObError('invalid_input', 'call(tool, input): tool must be a string');
@@ -272,6 +325,35 @@ interface ElementSelector { ids?: string[]; type?: ElementType; filter?: Record<
 interface QueryOptions extends ElementSelector { limit?: number; offset?: number; cursor?: string; }
 interface Page<T> { items: T[]; total: number; offset: number; nextOffset?: number; nextCursor?: string; }
 interface Element { id: string; type: ElementType; x: number; y: number; width: number; height: number; style: Record<string, unknown>; [property: string]: unknown; }
+interface LintFinding { rule: string; severity: "error" | "warning" | "info"; ids: string[]; message: string; fix?: Record<string, unknown>; }
+type StyleKind = "text" | "effect" | "color";
+interface StyleDef { name: string; kind: StyleKind; description?: string; props: Record<string, unknown>; uses?: number; }
+/** Props for ob.board().ui.<component>(); each component reads the ones it needs. */
+interface UiProps {
+  x?: number; y?: number;
+  /** A frame to put it in (a Layout_Frame arranges it). */
+  parentId?: string;
+  /** Root frame name. */
+  name?: string;
+  label?: string; title?: string; text?: string; placeholder?: string; value?: string;
+  variant?: ${UI_VARIANTS.map((v) => JSON.stringify(v)).join(' | ')};
+  size?: ${UI_SIZES.map((v) => JSON.stringify(v)).join(' | ')};
+  width?: number;
+  /** Icon name (see searchIcons). */
+  icon?: string;
+  /** navbar links, tabs, list rows. */
+  items?: string[];
+  /** Selected index (navbar, tabs). */
+  active?: number;
+  /** table */
+  columns?: string[]; rows?: string[][];
+  /** toggle */
+  checked?: boolean;
+  /** card or navbar button label */
+  action?: string;
+  /** modal buttons */
+  confirm?: string; cancel?: string;
+}
 interface EdgeSpec { sourceId: string; targetId?: string; toPosition?: { x: number; y: number }; routing?: "straight" | "curved" | "orthogonal"; sourceArrow?: string; targetArrow?: string; strokeStyle?: "solid" | "dashed" | "dotted"; label?: string; }
 
 interface BoardHandle {
@@ -281,10 +363,10 @@ interface BoardHandle {
   query(filter?: QueryOptions): Promise<Page<Element>>;
   /** The element, or null when there is no such id. */
   get(id: string): Promise<Element | null>;
-  /** Creates elements (a single element or an array). Resolves to their ids in order. */
+  /** Creates elements (a single element or an array). Resolves to their ids in order; warnings (such as a missing font) are logged. */
   create(elements: ElementInput | ElementInput[]): Promise<string[]>;
   /** Applies the same \`set\` (flat property names, e.g. { x: 10, fill: "#ff0000" }) to every id. */
-  update(ids: string | string[], set: Record<string, unknown>): Promise<{ updated: number; ids: string[] }>;
+  update(ids: string | string[], set: Record<string, unknown>): Promise<{ updated: number; ids: string[]; warnings?: string[] }>;
   /** Deletes elements; attached edges go too (listed in \`cascaded\`). */
   remove(ids: string | string[]): Promise<{ deleted: string[]; cascaded: string[] }>;
   /** action: group | ungroup | align | distribute | zorder | duplicate | copy | cut | paste | nudge; opts: ids, alignment, direction, mode, dx, dy, ... */
@@ -319,6 +401,37 @@ interface BoardHandle {
   viewport(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** opts: { format?, scope?: "board" | "selection" | "frame" | "allFrames" | "frames", ids?, frameId?, frameIds?, scale?, padding?, background?, matchTheme?, tokenMode?, embedBoard?, excludeMasters?, path? }; \`frames\` + pdf writes one multi-page PDF of the slides. Without \`path\` base64 data is returned. */
   export(opts?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /**
+   * Renders a PNG preview (the image is not returned inside a script; call the board.preview action to see it).
+   * opts: { frameId?, ids?, region?, scale?, tokenMode?: "light" | "dark" | "active", compareTo? }.
+   * The result has a \`snapshot\` id; pass it later as \`compareTo\` to get \`changes\` (ids added, removed and changed since then).
+   */
+  preview(opts?: { frameId?: string; ids?: string[]; region?: { x: number; y: number; width: number; height: number }; scale?: 1 | 2 | 3 | 4; tokenMode?: "light" | "dark" | "active"; compareTo?: string }): Promise<{ width: number; height: number; snapshot: string; changes?: { added: string[]; removed: string[]; changed: string[]; truncated: boolean; summary: string } }>;
+  /** Design checks (text-overflow, overlap, missing-font, low-contrast, off-grid, inconsistent-spacing, hard-coded-color, ...). Run before finishing a screen. */
+  lint(opts?: { ids?: string[]; rules?: string[]; grid?: number; mode?: "light" | "dark"; limit?: number }): Promise<{ findings: LintFinding[]; counts: Record<string, number>; truncated: boolean; checked: number }>;
+  /**
+   * Runs several actions as one undo step. Short tool names are fine ("element.update").
+   * With \`{ continueOnError: true }\` a failing operation is skipped and reported in \`errors\` instead of rolling everything back.
+   */
+  batch(operations: { tool: string; input?: Record<string, unknown> }[], opts?: { continueOnError?: boolean }): Promise<{ ok: boolean; results: unknown[]; errors?: { index: number; tool: string; code: string; reason: string }[]; [k: string]: unknown }>;
+  /** Runs \`fn\` and returns { ok: true, value } or { ok: false, error: { code, message } } instead of throwing. */
+  attempt<T>(fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>;
+  /** Fonts available to the board (bundled: Inter, Roboto, Open Sans, Poppins; plus registered fonts). */
+  fonts(): Promise<{ bundled: { family: string; weights: number[] }[]; registered: { family: string; weight: number; style: string; assetId: string; metrics: string }[]; generic: string[] }>;
+  /** Registers a font file (TTF, OTF, WOFF, WOFF2) from base64 \`data\` so it renders and exports exactly. */
+  registerFont(input: { data: string; family?: string; weight?: number; style?: "normal" | "italic" }): Promise<{ family: string; weight: number; style: string; replaced: boolean; warnings: string[]; [k: string]: unknown }>;
+  /** Named styles (kind: text | effect | color) with how many elements link each one. */
+  styles(opts?: { kind?: StyleKind }): Promise<{ styles: StyleDef[] }>;
+  /** Creates a named style. text props: fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, paragraphSpacing, textTransform, textDecoration; effect: shadows, layerBlur, backgroundBlur; color: color, gradient. */
+  createStyle(input: { name: string; kind: StyleKind; props: Record<string, unknown>; description?: string }): Promise<StyleDef>;
+  /** Merges \`props\` (null removes one; replace: true replaces all), renames with \`newName\`; every linked element follows. */
+  updateStyle(input: { name: string; kind: StyleKind; props?: Record<string, unknown>; replace?: boolean; newName?: string; description?: string | null }): Promise<StyleDef>;
+  /** Deletes a style; linked elements are unlinked and keep their current values. */
+  deleteStyle(input: { name: string; kind: StyleKind }): Promise<{ name: string; kind: StyleKind; unlinked: string[] }>;
+  /** Links a style through a slot (text, effect, fill, stroke, textColor); name null unlinks. */
+  applyStyle(input: { ids: string[]; slot: "text" | "effect" | "fill" | "stroke" | "textColor"; name: string | null }): Promise<{ ids: string[]; skipped: string[] }>;
+  /** Polished, tokenized UI components (Auto Layout frames, Inter, soft shadows, theme tokens). Each resolves to { id (root), ids, tokensCreated }. */
+  readonly ui: { [K in ${UI_COMPONENTS.map((c) => JSON.stringify(c)).join(' | ')}]: (props?: UiProps) => Promise<{ id: string; ids: string[]; tokensCreated: string[] }> };
   /** Saves to disk. Pending edits of this script are committed first (they become their own undo step). */
   save(): Promise<{ path: string; saved: boolean }>;
 }

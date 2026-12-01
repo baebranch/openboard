@@ -10,8 +10,9 @@ import { renderFrameSvg } from '../../core/export/slides';
 import { inFrame } from '../../core/export/scope';
 import type { BoardDocument, Element } from '../../core/model/types';
 import type { ThemePalette } from '../../core/theme';
+import { BUNDLED_FONT_FACES } from '../../shared/bundled-fonts';
 
-type Doc = Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings'>>;
+type Doc = Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings' | 'fonts'>>;
 
 interface Entry {
   shown: readonly Element[];
@@ -43,7 +44,8 @@ export function frameImage(doc: Doc, frame: Element, palette: ThemePalette, back
   if (hit && hit.palette === palette && hit.assets === doc.assets && hit.tokens === doc.tokens && same(hit.shown, shown)) return hit.uri;
   let uri: string | undefined;
   try {
-    const r = renderFrameSvg(doc, frame, { background, matchTheme: true, palette });
+    // Previews are <img> data URIs, which cannot see the page's fonts, so used faces are embedded.
+    const r = renderFrameSvg(doc, frame, { background, matchTheme: true, palette, fontFaces: BUNDLED_FONT_FACES });
     uri = r.ok ? svgDataUri(r.value.svg) : undefined;
   } catch {
     uri = undefined; // a malformed element must not break the panel; it just has no preview

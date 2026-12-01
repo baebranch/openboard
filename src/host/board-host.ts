@@ -9,6 +9,7 @@ import type { BoardInfo, BoardLifecycleHost } from '../core/tools/board-tools';
 import type { ExportHost, RasterizeOptions } from '../core/tools/export-tools';
 import { normalizeBoardPath, type BoardHost } from '../core/tools/resolution';
 import type { RenderBroker } from './editor/recovery';
+import { BUNDLED_FONT_FACES } from '../shared/bundled-fonts';
 import { BOARD_VIEW_TYPE, type BoardDocument, type BoardEditorProvider } from './editor/provider';
 import { AtomicFileWriter, vscodeAtomicFs } from './io/AtomicFileWriter';
 
@@ -179,5 +180,7 @@ export function createExportHost(broker: RenderBroker, writer: AtomicFileWriter<
       return new Uint8Array(Buffer.from(b64, 'base64'));
     },
     writeFile: (path, bytes) => writer.write(toUri(path), bytes),
+    // Bundled web fonts are embedded in exports so text renders the same everywhere.
+    fontFaces: () => BUNDLED_FONT_FACES,
   };
 }

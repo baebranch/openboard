@@ -1,4 +1,7 @@
-import { measure } from '../../core/text';
+import { layoutText, type RegisteredFontInfo } from '../../core/text';
+import type { TextRun, TextTransform } from '../../core/model';
+
+export { textPadding } from '../../core/text/layout';
 
 /** Maps DOM selection positions in the restricted editor (text + <br>) to run character offsets. */
 
@@ -9,49 +12,41 @@ function isSoftBreak(n: Node): boolean {
   return n.nodeName === 'BR' && (n as Element).hasAttribute?.(SOFT_BREAK_ATTR) === true;
 }
 
-/** Text padding the Renderer uses per element type (see renderText callers in svg.ts). */
-export function textPadding(type: string): number {
-  return type === 'sticky' ? 8 : type === 'flowNode' ? 4 : 0;
-}
-
 export interface WrapSpec {
+  /** Resolved family. */
   fontFamily: string;
   fontSize: number;
   fontWeight?: number;
   /** Element width minus twice the text padding, as the Renderer uses. */
   width: number;
+  letterSpacing?: number;
+  textTransform?: TextTransform;
+  /** Styled runs of `text` (weights change widths); default one plain run. */
+  runs?: readonly TextRun[];
+  registeredFonts?: readonly RegisteredFontInfo[];
 }
 
 /**
  * Character offsets (UTF-16, newline = 1) before which the Renderer starts a wrapped line.
- * Uses the same measure() call and whitespace mapping as the Renderer, so the overlay breaks
- * at the same positions. Whitespace at a break stays at the end of the previous line.
+ * Uses the Renderer's own text layout, so the overlay breaks at the same positions.
+ * Whitespace at a break stays at the end of the previous line.
  */
 export function softBreakOffsets(text: string, spec: WrapSpec): number[] {
+  const layout = layoutText({
+    runs: spec.runs ?? [{ text }],
+    fontFamily: spec.fontFamily,
+    fontSize: spec.fontSize,
+    ...(spec.fontWeight !== undefined ? { fontWeight: spec.fontWeight } : {}),
+    width: spec.width,
+    ...(spec.letterSpacing !== undefined ? { letterSpacing: spec.letterSpacing } : {}),
+    ...(spec.textTransform !== undefined ? { textTransform: spec.textTransform } : {}),
+    ...(spec.registeredFonts ? { registeredFonts: spec.registeredFonts } : {}),
+  });
   const breaks: number[] = [];
-  let base = 0;
-  for (const para of text.split(/\r\n|\r|\n/)) {
-    const out = measure({ text: para, fontFamily: spec.fontFamily, fontSize: spec.fontSize, fontWeight: spec.fontWeight, availableWidth: spec.width });
-    if (out.ok) {
-      const chars: { ch: string; at: number }[] = [];
-      let at = 0;
-      for (const ch of Array.from(para)) {
-        chars.push({ ch, at });
-        at += ch.length;
-      }
-      let p = 0;
-      out.value.lines.forEach((line, i) => {
-        while (p < chars.length && /\s/.test(chars[p]!.ch)) p++;
-        if (i > 0 && p < chars.length) breaks.push(base + chars[p]!.at);
-        for (const lc of Array.from(line)) {
-          if (/\s/.test(lc)) while (p < chars.length && /\s/.test(chars[p]!.ch)) p++;
-          else p++;
-        }
-      });
-    }
-    // The editor text only ever uses '\n' (a <br> maps to one newline).
-    base += para.length + 1;
-  }
+  layout.lines.forEach((line, i) => {
+    // A line that follows the end of a paragraph starts at an explicit newline, not a soft break.
+    if (i > 0 && !layout.lines[i - 1]!.paragraphEnd && line.runs.some((r) => r.text !== '')) breaks.push(line.start);
+  });
   return breaks;
 }
 

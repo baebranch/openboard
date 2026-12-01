@@ -7,6 +7,8 @@ import { MOCKUP_FIELD_SPECS, type MockupFieldSpec } from '../../src/core/model/m
 import { validateProperty } from '../../src/core/properties';
 import { buildSizingCommit } from '../../src/webview/properties/layout-model';
 import { commitValue, FIELDS, fieldsFor as panelFieldsFor } from '../../src/webview/properties/model';
+import { buildGradientCommit, buildShadowsCommit } from '../../src/webview/properties/effects-model';
+import type { Gradient, Shadow } from '../../src/core/model';
 import { arbElement, arbIconName, arbLayoutSpec, arbOverride, arbSizing } from '../arbitraries';
 import { buildFullRegistry } from '../helpers/registry';
 import { getBoardValidator } from '../helpers/validator';
@@ -31,8 +33,15 @@ import { getBoardValidator } from '../helpers/validator';
 
 const NUM_RUNS = 150;
 const TYPES: readonly ElementType[] = ['rectangle', 'ellipse', 'diamond', 'frame', 'text', 'sticky', 'flowNode', 'icon'];
-const PANEL_CONTROLS = new Set(['cornerRadii', 'fontWeight', 'textColor', 'textWrap', 'imageFill', 'clipContent', 'name']);
+const PANEL_CONTROLS = new Set([
+  'cornerRadii', 'fontWeight', 'textColor', 'textWrap', 'imageFill', 'clipContent', 'name',
+  'shadows', 'fillGradient', 'strokeGradient', 'borderWidths', 'strokeAlign', 'strokeDash', 'blendMode',
+  'layerBlur', 'backgroundBlur', 'letterSpacing', 'lineHeight', 'paragraphSpacing', 'textTransform', 'textDecoration',
+  'maxLines', 'textFit', 'textGradient',
+]);
 const FIELD_NAMES = MOCKUP_FIELD_SPECS.map((s) => s.name);
+/** Fields whose values reference board data (number tokens, named styles), so the schema alone cannot decide them. */
+const BOARD_DEPENDENT: ReadonlySet<string> = new Set(['bindings', 'styleRefs']);
 
 let validator: BoardValidator;
 beforeAll(() => {
@@ -45,6 +54,37 @@ const supports = (spec: MockupFieldSpec, type: ElementType): boolean =>
 const arbColorLike = fc.oneof(
   fc.constantFrom('theme:default', '#fff', '#ffff', '#112233', '#11223344', 'token:brand', 'token:a.b-c_1'),
   fc.string({ maxLength: 12 }),
+);
+
+const arbHex = fc.constantFrom('#000000', '#fff', '#ffffff80', '#6366f1', '#0f172a1f');
+const arbPct = fc.integer({ min: 0, max: 100 });
+const arbBorder = fc.integer({ min: 0, max: 100 });
+const arbShadows = fc.array(
+  fc.record(
+    {
+      type: fc.constantFrom('drop', 'inner'),
+      x: fc.integer({ min: -1000, max: 1000 }),
+      y: fc.integer({ min: -1000, max: 1000 }),
+      blur: fc.integer({ min: 0, max: 500 }),
+      spread: fc.integer({ min: -500, max: 500 }),
+      color: arbHex,
+      opacity: arbPct,
+    },
+    { requiredKeys: ['type', 'x', 'y', 'blur', 'spread', 'color'] },
+  ),
+  { maxLength: 8 },
+);
+const arbGradient = fc.record(
+  {
+    type: fc.constantFrom('linear', 'radial', 'angular'),
+    angle: fc.integer({ min: -360, max: 360 }),
+    center: fc.record({ x: fc.double({ min: 0, max: 1, noNaN: true }), y: fc.double({ min: 0, max: 1, noNaN: true }) }),
+    stops: fc.array(fc.record({ offset: fc.double({ min: 0, max: 1, noNaN: true }), color: arbHex, opacity: arbPct }, { requiredKeys: ['offset', 'color'] }), {
+      minLength: 2,
+      maxLength: 16,
+    }),
+  },
+  { requiredKeys: ['type', 'stops'] },
 );
 
 /** A value of the field's valid shape (sizes in the element decide the corner radius bound). */
@@ -81,6 +121,54 @@ function arbValid(field: string, el: Element): fc.Arbitrary<unknown> {
         { '': arbOverride({ root: true }), c1: arbOverride(), c2: arbOverride() },
         { requiredKeys: [] },
       );
+    case 'shadows':
+      return arbShadows;
+    case 'fillGradient':
+    case 'strokeGradient':
+      return arbGradient;
+    case 'borderWidths':
+      return fc.tuple(arbBorder, arbBorder, arbBorder, arbBorder);
+    case 'strokeAlign':
+      return fc.constantFrom('inside', 'center', 'outside');
+    case 'strokeDash':
+      return fc.tuple(fc.integer({ min: 0, max: 1000 }), fc.integer({ min: 0, max: 1000 }));
+    case 'blendMode':
+      return fc.constantFrom('normal', 'multiply', 'screen', 'overlay', 'difference');
+    case 'layerBlur':
+    case 'backgroundBlur':
+      return fc.integer({ min: 0, max: 250 });
+    case 'letterSpacing':
+      return fc.integer({ min: -50, max: 200 });
+    case 'lineHeight':
+      return fc.integer({ min: 5, max: 50 }).map((n) => n / 10);
+    case 'paragraphSpacing':
+      return fc.integer({ min: 0, max: 1000 });
+    case 'maxLines':
+      return fc.integer({ min: 1, max: 1000 });
+    case 'textTransform':
+      return fc.constantFrom('none', 'uppercase', 'lowercase', 'capitalize');
+    case 'textDecoration':
+      return fc.constantFrom('none', 'underline', 'line-through');
+    case 'textFit':
+      return fc.constantFrom('none', 'shrink');
+    case 'textGradient':
+      return arbGradient;
+    case 'alignSelf':
+      return fc.constantFrom('start', 'center', 'end', 'stretch');
+    case 'minWidth':
+    case 'maxWidth':
+    case 'minHeight':
+    case 'maxHeight':
+      return fc.integer({ min: 1, max: 100_000 });
+    case 'constraints':
+      return fc.record({
+        horizontal: fc.constantFrom('left', 'right', 'leftRight', 'center', 'scale'),
+        vertical: fc.constantFrom('top', 'bottom', 'topBottom', 'center', 'scale'),
+      });
+    case 'bindings':
+      return fc.dictionary(fc.constantFrom('opacity', 'strokeWidth', 'cornerRadius'), fc.constantFrom('token:dim', 'token:space.md'), { maxKeys: 2 });
+    case 'styleRefs':
+      return fc.dictionary(fc.constantFrom('fill', 'stroke'), fc.constantFrom('Brand', 'Muted'), { maxKeys: 2 });
     default:
       throw new Error(`no generator for Mockup_Field "${field}"`);
   }
@@ -117,7 +205,7 @@ function mutate(v: unknown, repl: unknown, path: readonly number[], del: boolean
  * them. Free-form JSON for these is limited to non-objects, so it cannot add unknown members either
  * (see the scope notes above); objects still come from the valid and mutated branches.
  */
-const PRESERVES_UNKNOWN_MEMBERS: ReadonlySet<string> = new Set(['layout', 'overrides', 'imageFill']);
+const PRESERVES_UNKNOWN_MEMBERS: ReadonlySet<string> = new Set(['layout', 'overrides', 'imageFill', 'shadows', 'fillGradient', 'strokeGradient', 'textGradient']);
 const isPlainObject = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
 const containsObject = (v: unknown): boolean => isPlainObject(v) || (Array.isArray(v) && v.some(containsObject));
 
@@ -193,6 +281,26 @@ function panelAccepts(c: Case): boolean | undefined {
       return typeof value === 'string' ? commitValue(def!, value, [el]).ok : undefined;
     case 'clipContent':
       return typeof value === 'boolean' ? commitValue(def!, String(value), [el]).ok : undefined;
+    case 'strokeAlign':
+    case 'blendMode':
+    case 'textTransform':
+    case 'textDecoration':
+    case 'textFit':
+      return typeof value === 'string' ? commitValue(def!, value, [el]).ok : undefined;
+    case 'layerBlur':
+    case 'backgroundBlur':
+    case 'letterSpacing':
+    case 'lineHeight':
+    case 'paragraphSpacing':
+    case 'maxLines':
+      return typeof value === 'number' ? commitValue(def!, String(value), [el]).ok : undefined;
+    case 'textGradient':
+      return buildGradientCommit([el], 'textGradient', value as Gradient).ok;
+    case 'shadows':
+      return Array.isArray(value) ? buildShadowsCommit([el], value as Shadow[]).ok : undefined;
+    case 'fillGradient':
+    case 'strokeGradient':
+      return buildGradientCommit([el], spec.name as 'fillGradient' | 'strokeGradient', value as Gradient).ok;
     case 'sizing': {
       const v = value as Record<string, unknown>;
       if (typeof v !== 'object' || Array.isArray(v) || typeof v['width'] !== 'string' || typeof v['height'] !== 'string') return undefined;
@@ -256,6 +364,12 @@ describe('Feature: mockup-design-features, Property 5: Cross-surface validation 
           return;
         }
 
+        if (BOARD_DEPENDENT.has(spec.name)) {
+          // Their names must resolve against the board (a numbers token, a style); the schema checks only the shape.
+          if (toolOk) tally.accepted++;
+          else tally.rejected++;
+          return;
+        }
         const parsed = parserAccepts(el, spec, value);
         if (spec.name === 'cornerRadii' && overBound(value, el)) {
           // Size-dependent bound: the schema cannot see it; the tools and the panel must (Req 6.4, 6.5).

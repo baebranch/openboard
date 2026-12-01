@@ -1,5 +1,14 @@
 import { s, type JsonSchema } from './builder';
-import { assetSchema, buildElementSchemas, libraryComponentSchema, tokensSchema, viewportSchema } from './elements';
+import {
+  assetSchema,
+  buildElementSchemas,
+  libraryComponentSchema,
+  registeredFontSchema,
+  styleDefSchema,
+  tokensSchema,
+  viewportSchema,
+} from './elements';
+import { MAX_STYLES } from '../styles/styles';
 import { ELEMENT_TYPES } from '../model/types';
 
 export const BOARD_SCHEMA_ID = 'https://openboard.dev/schemas/board.schema.json';
@@ -19,7 +28,7 @@ export function buildBoardSchema(): JsonSchema {
   for (const [type, schema] of Object.entries(elementSchemas)) defs[`Element_${type}`] = schema;
 
   const root = s.object({
-    schemaVersion: s.enum([1, 2]),
+    schemaVersion: s.enum([1, 2, 3]),
     meta: s.object({
       id: s.string({ minLength: 1 }),
       title: s.opt(s.string()),
@@ -39,6 +48,8 @@ export function buildBoardSchema(): JsonSchema {
       }),
     ),
     tokens: s.opt(tokensSchema()),
+    fonts: s.opt(s.array(registeredFontSchema(), { maxItems: 200 })),
+    styles: s.opt(s.array(styleDefSchema(), { maxItems: MAX_STYLES })),
   });
 
   return {

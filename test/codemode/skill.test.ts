@@ -84,7 +84,7 @@ describe('ob declarations', () => {
 
   it('are valid TypeScript, and the documented examples type-check against them', () => {
     const blocks: string[] = [];
-    for (const id of ['code-mode', 'editing', 'flowcharts']) {
+    for (const id of ['code-mode', 'editing', 'flowcharts', 'design']) {
       for (const m of topic(id).matchAll(/```js\n([\s\S]*?)```/g)) blocks.push(m[1] as string);
     }
     expect(blocks.length).toBeGreaterThanOrEqual(8);

@@ -173,8 +173,9 @@ describe('gesture -> op mapping', () => {
     expect(dropContainerKind(rect('r', 0, 0))).toBeUndefined();
     const kids = ['a', 'b', 'c'].map((id, i) => ({ ...rect(id, i * 110, 0, 100, 50), parentId: 'f' }) as Element);
     const all = [f, ...kids];
-    // Drag 'a' to the right of 'c' (center 300): insertion index is 2 among the others.
-    expect(layoutInsertionIndex(all, f, 330, new Set(['a']))).toBe(2);
+    // Drag 'a' to start right of 'c' (leading edge 220): insertion index is 2 among the others.
+    expect(layoutInsertionIndex(all, f, 280, new Set(['a']))).toBe(2);
+    expect(layoutInsertionIndex(all, f, 150, new Set(['a']))).toBe(1);
     const target = findDropTarget(all, ['a'], { x: 380, y: 20 });
     expect(target?.id).toBe('f');
     const op = dropOp(all, ['a'], 280, 0, target)!;

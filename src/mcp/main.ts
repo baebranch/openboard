@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import '../codemode/wasm-node'; // code mode reads quickjs.wasm from dist/
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { SkillFile } from '../codemode/surface';
 import { openboardHome } from '../host/ipc/instances';

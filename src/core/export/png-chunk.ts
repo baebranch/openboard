@@ -1,4 +1,5 @@
-import { deflateSync, inflateSync } from 'node:zlib';
+// zlib streams (RFC 1950) in pure JS, so the same code runs in Node hosts and the web demo.
+import { unzlibSync as inflateSync, zlibSync as deflateSync } from 'fflate';
 
 /** Keyword of the custom iTXt chunk that carries the document JSON (Req 12.8). */
 export const OPENBOARD_KEYWORD = 'openboard';

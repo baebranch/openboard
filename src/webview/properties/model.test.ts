@@ -152,19 +152,30 @@ describe('fieldRows', () => {
       ['x', 'y'],
       ['rotation'],
       ['width', 'height'],
+      ['minWidth', 'maxWidth'],
+      ['minHeight', 'maxHeight'],
+      ['alignSelf'],
       ['opacity', 'cornerRadius'],
       ['cornerRadii'],
+      ['blendMode'],
       ['fill'],
+      ['fillGradient'],
       ['imageFill'],
       ['stroke'],
       ['strokeWidth'],
       ['strokeStyle'],
+      ['strokeAlign'],
+      ['strokeDash'],
+      ['strokeGradient'],
+      ['borderWidths'],
+      ['shadows'],
+      ['layerBlur', 'backgroundBlur'],
     ]);
   });
 
   it('groups rectangle rows into titled sections, dropping empty ones', () => {
     const secs = fieldSections(fieldsFor([rect('a')])).map((s) => s.id);
-    expect(secs).toEqual(['position', 'dimensions', 'appearance', 'fill', 'stroke']);
+    expect(secs).toEqual(['position', 'dimensions', 'appearance', 'fill', 'stroke', 'effects']);
     // A section the view fills itself can be kept even without fields.
     expect(fieldSections([], new Set(['dimensions'])).map((s) => s.id)).toEqual(['dimensions']);
   });

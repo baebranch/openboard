@@ -1,4 +1,7 @@
-/** Composition helper: builds the registry with all tool modules (no vscode import). */
+/**
+ * Composition helper: builds the registry with all tool modules. Platform-neutral (no vscode or Node
+ * imports), so the VS Code host and the web demo share it; host services are passed in.
+ */
 import { registerArrangeTools } from '../../core/tools/arrange-tools';
 import { registerBatchTool } from '../../core/tools/batch-tool';
 import { registerConnectTools } from '../../core/tools/connect-tools';
@@ -13,6 +16,11 @@ import { registerLayoutTools } from '../../core/tools/layout-tools';
 import { registerTokenTools } from '../../core/tools/token-tools';
 import { registerComponentTools } from '../../core/tools/component-tools';
 import { registerIconTools } from '../../core/tools/icon-tools';
+import { registerFontTools } from '../../core/tools/font-tools';
+import { registerLintTools } from '../../core/tools/lint-tools';
+import { registerStyleTools } from '../../core/tools/style-tools';
+import { registerUiTools } from '../../core/tools/ui-tools';
+import type { FontDecoders } from '../../core/text/font-file';
 import { DefaultToolRegistry, type ToolRegistryOptions } from '../../core/tools/registry';
 import { HostBoardResolver, type BoardHost } from '../../core/tools/resolution';
 
@@ -24,6 +32,13 @@ export interface CreateRegistryOptions {
   lifecycleHost?: BoardLifecycleHost;
   /** Per-window selection store; defaults to an in-memory store. */
   selection?: SelectionStore;
+  /** Installed font families once known (for missing-font warnings); undefined while unknown. */
+  installedFonts?: () => readonly string[] | undefined;
+  /**
+   * Decompression for registering WOFF (zlib) and WOFF2 (Brotli) font files. Node hosts pass
+   * `nodeFontDecoders`; without a decoder that format is refused with a clear message.
+   */
+  fontDecoders?: FontDecoders;
 }
 
 export function createRegistry(options: CreateRegistryOptions): DefaultToolRegistry {
@@ -31,7 +46,11 @@ export function createRegistry(options: CreateRegistryOptions): DefaultToolRegis
     validators: options.validators,
     resolver: new HostBoardResolver(options.boardHost),
   });
-  registerElementTools(registry);
+  registerElementTools(registry, options.installedFonts ? { installedFonts: options.installedFonts } : {});
+  registerFontTools(registry, { decoders: options.fontDecoders ?? {} });
+  registerLintTools(registry, options.installedFonts ? { installedFonts: options.installedFonts } : {});
+  registerStyleTools(registry);
+  registerUiTools(registry);
   registerArrangeTools(registry);
   registerConnectTools(registry);
   registerLayoutTools(registry);

@@ -8,6 +8,7 @@ import { renderContextKey, usedTokenValues, type RenderKeyContext } from '../../
 import { resolveMode } from '../../core/tokens/resolve';
 import type { ActiveMode, TokenCollection } from '../../core/tokens/types';
 import { renderElementToSvg } from '../../core/export/svg';
+import { backdropCss } from '../../core/export/backdrop-css';
 import type { Asset, Element } from '../../core/model/types';
 import { builtinPalette, type ThemePalette } from '../../core/theme';
 import { getThemeAdapter } from '../theme/ThemeAdapter';
@@ -90,8 +91,11 @@ function ElementNodeImpl({ data }: NodeProps<ObNode>) {
     ? [...(clipChain ?? []).filter((c) => !backdrop.includes(c)), ...[...backdrop].reverse()]
     : clipChain;
   const svg = svgFor(element, assets, context, palette, clipChain ? { clipAncestors: clipChain.map((c) => c.id) } : {}, tokens, activeMode);
+  // Background blur: the node's SVG cannot see what is behind it, so a CSS backdrop layer blurs the page beneath.
+  const glass = backdropCss(element);
   return (
     <div className="ob-node" data-element-id={element.id} data-type={element.type} style={{ width: element.width, height: element.height }}>
+      {glass ? <div className="ob-node-backdrop" aria-hidden="true" style={glass} /> : null}
       <svg
         className="ob-node-svg"
         width={Math.max(element.width, 1)}

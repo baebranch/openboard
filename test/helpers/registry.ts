@@ -20,8 +20,13 @@ import { registerExportTools, type ExportHost } from '../../src/core/tools/expor
 import { registerImportTools } from '../../src/core/tools/import-tools';
 import { registerLayoutTools } from '../../src/core/tools/layout-tools';
 import { registerTokenTools } from '../../src/core/tools/token-tools';
+import { registerFontTools } from '../../src/core/tools/font-tools';
+import { nodeFontDecoders } from '../../src/host/agent/node-font-decoders';
 import { registerComponentTools } from '../../src/core/tools/component-tools';
 import { registerIconTools } from '../../src/core/tools/icon-tools';
+import { registerLintTools } from '../../src/core/tools/lint-tools';
+import { registerStyleTools } from '../../src/core/tools/style-tools';
+import { registerUiTools } from '../../src/core/tools/ui-tools';
 
 /** In-memory board lifecycle host. */
 export class FakeLifecycleHost implements BoardLifecycleHost {
@@ -143,6 +148,10 @@ export function buildFullRegistry(options: FullRegistryOptions = {}): FullRegist
   registerConnectTools(collector);
   registerLayoutTools(collector);
   registerTokenTools(collector);
+  registerFontTools(collector, { decoders: nodeFontDecoders });
+  registerLintTools(collector);
+  registerStyleTools(collector);
+  registerUiTools(collector);
   registerComponentTools(collector);
   registerIconTools(collector);
   registerImportTools(collector);

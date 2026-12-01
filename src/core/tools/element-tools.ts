@@ -4,19 +4,37 @@
  */
 import { COMPONENT_NAME_MAX, ROOT_OVERRIDE_KEY, type Override } from '../components/types';
 import { ELEMENT_TYPES, fieldsFor, maxCornerRadius, type Element, type ElementType } from '../model';
+import { ownedProperties, validateBindings, validateStyleRefs } from '../styles/styles';
 import {
   CROSS_AXIS_ALIGNS,
+  LAYOUT_MODES,
   LAYOUT_SPACING_RANGE,
   MAIN_AXIS_ALIGNS,
+  MAX_GRID_COLUMNS,
   SIZING_MODES,
   STACK_DIRECTIONS,
   type LayoutSpec,
   type Sizing,
   type Spacing,
 } from '../layout/types';
+import { stackAppendPoint } from '../layout/stack';
 import { scanTokenReferences } from '../tokens/references';
 import { isTokenReference, tokenRefName, validateTokenName } from '../tokens/validate';
+import {
+  validateBlendMode,
+  validateBlur,
+  validateBorderWidths,
+  validateGradient,
+  validateShadows,
+  validateStrokeAlign,
+  validateStrokeDash,
+} from '../model/effects';
 import { MIN_SIZE, OPACITY_RANGE } from '../model/ranges';
+import { TYPOGRAPHY_VALIDATORS } from '../model/typography';
+import type { TextRun } from '../model/types';
+import { isRunColor, isRunWeight } from '../text/runs';
+import { fontStatus, missingFontMessage } from '../text/fonts';
+import type { BoardDocument } from '../model/types';
 import type { ElementInput, ElementPatch, Tx } from '../ops';
 import { validateProperty } from '../properties';
 import { buildElementSchemas } from '../schema/elements';
@@ -141,6 +159,40 @@ function validateImageFill(
   return { assetId, fit };
 }
 
+/** Validators for the visual-effect style fields, keyed by property name. */
+const EFFECT_VALIDATORS: Record<string, (value: unknown, path: string) => { ok: true; value: unknown } | { ok: false; error: string }> = {
+  shadows: validateShadows,
+  fillGradient: validateGradient,
+  strokeGradient: validateGradient,
+  borderWidths: validateBorderWidths,
+  strokeAlign: validateStrokeAlign,
+  strokeDash: validateStrokeDash,
+  blendMode: validateBlendMode,
+  layerBlur: validateBlur,
+  backgroundBlur: validateBlur,
+};
+
+/** `runs`: text plus optional bold, italic, underline, strike, color (hex or token) and fontWeight. */
+function validateRuns(value: unknown, where: string): TextRun[] {
+  if (!Array.isArray(value)) throw new ToolFailure('invalid_property', `${where}: "runs" must be an array of { text, ... } runs`);
+  return value.map((r: unknown, i) => {
+    const p = `runs[${i}]`;
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) throw new ToolFailure('invalid_property', `${where}: "${p}" must be an object with text`);
+    const run = r as Record<string, unknown>;
+    if (typeof run['text'] !== 'string') throw new ToolFailure('invalid_property', `${where}: "${p}.text" must be a string`);
+    for (const k of ['bold', 'italic', 'underline', 'strike'] as const) {
+      if (run[k] !== undefined && typeof run[k] !== 'boolean') throw new ToolFailure('invalid_property', `${where}: "${p}.${k}" must be a boolean`);
+    }
+    if (run['color'] !== undefined && !isRunColor(run['color'])) {
+      throw new ToolFailure('invalid_property', `${where}: "${p}.color" must be a hex color or a token reference`);
+    }
+    if (run['fontWeight'] !== undefined && !isRunWeight(run['fontWeight'])) {
+      throw new ToolFailure('invalid_property', `${where}: "${p}.fontWeight" must be an integer from 100 to 900 in steps of 100`);
+    }
+    return run as unknown as TextRun;
+  });
+}
+
 const ICON_NAME_MAX = 64;
 /** Req 23.3: default Icon size and stroke width in canvas units. */
 const ICON_DEFAULT_SIZE = 24;
@@ -263,7 +315,7 @@ function validateLayout(value: unknown, where: string): LayoutSpec {
   if (!plainObject(value)) {
     throw new ToolFailure('invalid_property', `${where}: "layout" must be an object`);
   }
-  rejectUnknownKeys(value, ['direction', 'gap', 'padding', 'mainAlign', 'crossAlign'], 'layout', where);
+  rejectUnknownKeys(value, ['direction', 'gap', 'padding', 'mainAlign', 'crossAlign', 'mode', 'wrap', 'rowGap', 'columns'], 'layout', where);
   for (const key of ['direction', 'gap', 'padding', 'mainAlign', 'crossAlign']) {
     if (value[key] === undefined) throw new ToolFailure('invalid_property', `${where}: "layout.${key}" is required`);
   }
@@ -280,7 +332,57 @@ function validateLayout(value: unknown, where: string): LayoutSpec {
   };
   const mainAlign = validateEnumValue(value['mainAlign'], MAIN_AXIS_ALIGNS, 'layout.mainAlign', where);
   const crossAlign = validateEnumValue(value['crossAlign'], CROSS_AXIS_ALIGNS, 'layout.crossAlign', where);
-  return { direction, gap, padding, mainAlign, crossAlign };
+  const out: LayoutSpec = { direction, gap, padding, mainAlign, crossAlign };
+  if (value['mode'] !== undefined) {
+    const mode = validateEnumValue(value['mode'], LAYOUT_MODES, 'layout.mode', where);
+    if (mode !== 'stack') out.mode = mode;
+  }
+  if (value['wrap'] !== undefined) {
+    if (typeof value['wrap'] !== 'boolean') throw new ToolFailure('invalid_property', `${where}: "layout.wrap" must be a boolean`);
+    if (value['wrap']) out.wrap = true;
+  }
+  if (value['rowGap'] !== undefined) out.rowGap = validateSpacing(value['rowGap'], 'layout.rowGap', where);
+  if (value['columns'] !== undefined) {
+    const c = value['columns'];
+    if (typeof c !== 'number' || !Number.isInteger(c) || c < 1 || c > MAX_GRID_COLUMNS) {
+      throw new ToolFailure('invalid_property', `${where}: "layout.columns" must be an integer from 1 to ${MAX_GRID_COLUMNS}`);
+    }
+    out.columns = c;
+  }
+  if (out.mode === 'grid' && out.columns === undefined) {
+    throw new ToolFailure('invalid_property', `${where}: "layout.columns" is required when "layout.mode" is "grid"`);
+  }
+  return out;
+}
+
+const ALIGN_SELF = ['start', 'center', 'end', 'stretch'] as const;
+const H_CONSTRAINTS = ['left', 'right', 'leftRight', 'center', 'scale'] as const;
+const V_CONSTRAINTS = ['top', 'bottom', 'topBottom', 'center', 'scale'] as const;
+const SIZE_LIMIT = { min: MIN_SIZE, max: 100_000 } as const;
+
+/** `constraints`: `{ horizontal, vertical }`, how a child follows its (non-layout) Frame when the Frame resizes. */
+function validateConstraints(value: unknown, where: string): { horizontal: string; vertical: string } {
+  if (!plainObject(value)) {
+    throw new ToolFailure('invalid_property', `${where}: "constraints" must be an object with horizontal and vertical`);
+  }
+  rejectUnknownKeys(value, ['horizontal', 'vertical'], 'constraints', where);
+  return {
+    horizontal: validateEnumValue(value['horizontal'], H_CONSTRAINTS, 'constraints.horizontal', where),
+    vertical: validateEnumValue(value['vertical'], V_CONSTRAINTS, 'constraints.vertical', where),
+  };
+}
+
+/** Shape-only check of `bindings` / `styleRefs` (names are checked against the board in the handlers). */
+function validateRefMap(value: unknown, key: 'bindings' | 'styleRefs', where: string): Record<string, string | null> {
+  if (!plainObject(value)) throw new ToolFailure('invalid_property', `${where}: "${key}" must be an object`);
+  const out: Record<string, string | null> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== null && (typeof v !== 'string' || v.length === 0)) {
+      throw new ToolFailure('invalid_property', `${where}: "${key}.${k}" must be a non-empty string or null`);
+    }
+    out[k] = v;
+  }
+  return out;
 }
 
 /** `sizing`: `{ width, height }`, each one of fixed, hug, fill. */
@@ -334,6 +436,25 @@ export function normalise(
     }
     if (key === 'width' || key === 'height') {
       top[key] = resolved[key];
+    } else if (Object.hasOwn(TYPOGRAPHY_VALIDATORS, key) && fieldsFor('type', type).includes(key)) {
+      // `null` removes the field so its default applies again.
+      if (value === null) top[key] = undefined;
+      else {
+        const r = TYPOGRAPHY_VALIDATORS[key]!(value);
+        if (!r.ok) throw new ToolFailure('invalid_property', `${where}: ${r.error}`);
+        top[key] = r.value;
+      }
+    } else if (Object.hasOwn(EFFECT_VALIDATORS, key)) {
+      if (!fieldsFor('style', type).includes(key)) {
+        throw new ToolFailure('unknown_property', `${where}: unknown property "style.${key}" for ${type}`);
+      }
+      // `null` removes the effect (undefined deletes the key on update).
+      if (value === null) style[key] = undefined;
+      else {
+        const r = EFFECT_VALIDATORS[key]!(value, `style.${key} (${type})`);
+        if (!r.ok) throw new ToolFailure('invalid_property', `${where}: ${r.error}`);
+        style[key] = r.value;
+      }
     } else if (key === 'cornerRadii') {
       if (!fieldsFor('style', type).includes(key)) {
         throw new ToolFailure('unknown_property', `${where}: unknown property "style.cornerRadii" for ${type}`);
@@ -376,6 +497,20 @@ export function normalise(
       top[key] = value === null ? undefined : validateLayout(value, where);
     } else if (key === 'sizing' && fieldsFor('base', type).includes(key)) {
       top[key] = value === null ? undefined : validateSizing(value, where);
+    } else if (key === 'alignSelf' && fieldsFor('base', type).includes(key)) {
+      top[key] = value === null ? undefined : validateEnumValue(value, ALIGN_SELF, 'alignSelf', where);
+    } else if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].includes(key) && fieldsFor('base', type).includes(key)) {
+      if (value === null) top[key] = undefined;
+      else {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < SIZE_LIMIT.min || value > SIZE_LIMIT.max) {
+          throw new ToolFailure('invalid_property', `${where}: "${key}" must be a number from ${SIZE_LIMIT.min} to ${SIZE_LIMIT.max}`);
+        }
+        top[key] = value;
+      }
+    } else if (key === 'constraints' && fieldsFor('base', type).includes(key)) {
+      top[key] = value === null ? undefined : validateConstraints(value, where);
+    } else if ((key === 'bindings' || key === 'styleRefs') && fieldsFor('base', type).includes(key)) {
+      top[key] = value === null ? null : validateRefMap(value, key, where);
     } else if (key === 'ignoreLayout' && fieldsFor('base', type).includes(key)) {
       if (value !== null && typeof value !== 'boolean') {
         throw new ToolFailure('invalid_property', `${where}: "ignoreLayout" must be a boolean`);
@@ -418,6 +553,8 @@ export function normalise(
       } else if (key === 'text') {
         if (typeof value !== 'string') throw new ToolFailure('invalid_property', `${where}: "text" must be a string`);
         top['runs'] = [{ text: value }];
+      } else if (key === 'runs') {
+        top['runs'] = validateRuns(value, where);
       } else if (key === 'parentId' && value === null) {
         top['parentId'] = undefined;
       } else {
@@ -547,15 +684,77 @@ function typeDefaults(type: ElementType): Record<string, unknown> {
   }
 }
 
-function buildElement(raw: Record<string, unknown>, index: number): ElementInput {
+/**
+ * Resolves `bindings` and `styleRefs` from a normalised `top` against the board: names must exist,
+ * entries merge into the element's current maps (`null` removes one; a whole `null` removes the map).
+ * On update, setting a property that a linked style owns unlinks that slot, and setting a bound
+ * property removes its binding, so an explicit value always wins.
+ */
+function resolveLinks(
+  tx: Tx,
+  type: ElementType,
+  current: Pick<Element, 'bindings' | 'styleRefs'> | undefined,
+  top: Record<string, unknown>,
+  style: Record<string, unknown>,
+  where: string,
+): void {
+  const setKeys = [...Object.keys(top), ...Object.keys(style)].filter((k) => k !== 'bindings' && k !== 'styleRefs');
+  // bindings
+  let bindings: Record<string, string> | undefined = current?.bindings ? { ...current.bindings } : undefined;
+  if ('bindings' in top) {
+    const v = top['bindings'];
+    if (v === null) bindings = undefined;
+    else {
+      const r = validateBindings(v, type, tx.doc.tokens?.numbers as Record<string, number> | undefined, where);
+      if (!r.ok) throw new ToolFailure('invalid_property', r.error);
+      bindings = { ...bindings };
+      for (const [k, ref] of Object.entries(r.value)) {
+        if (ref === null) delete bindings[k];
+        else bindings[k] = ref;
+      }
+    }
+  }
+  if (current && bindings) for (const k of setKeys) if (k in bindings && !('bindings' in top && plainObject(top['bindings']) && k in top['bindings'])) delete bindings[k];
+  // styleRefs
+  const styles = tx.doc.styles ?? [];
+  let refs: Record<string, string> | undefined = current?.styleRefs ? { ...(current.styleRefs as Record<string, string>) } : undefined;
+  if ('styleRefs' in top) {
+    const v = top['styleRefs'];
+    if (v === null) refs = undefined;
+    else {
+      const r = validateStyleRefs(v, type, styles, where);
+      if (!r.ok) throw new ToolFailure('invalid_property', r.error);
+      refs = { ...refs, ...(r.value as Record<string, string>) };
+      for (const [slot, name] of Object.entries(v as Record<string, unknown>)) if (name === null) delete refs[slot];
+    }
+  }
+  if (current && refs && !('styleRefs' in top)) {
+    const owned = ownedProperties({ ...(current as Element), styleRefs: refs } as Element, styles);
+    for (const k of setKeys) {
+      const slot = owned.get(k);
+      if (slot !== undefined) delete refs[slot];
+    }
+  }
+  const norm = <T extends object>(m: T | undefined): T | undefined => (m && Object.keys(m).length > 0 ? m : undefined);
+  const nb = norm(bindings);
+  const nr = norm(refs);
+  if ('bindings' in top || JSON.stringify(nb) !== JSON.stringify(current?.bindings)) top['bindings'] = nb;
+  if ('styleRefs' in top || JSON.stringify(nr) !== JSON.stringify(current?.styleRefs)) top['styleRefs'] = nr;
+}
+
+function buildElement(raw: Record<string, unknown>, index: number, tx?: Tx): ElementInput {
   const type = raw['type'] as ElementType;
   const where = `elements[${index}]`;
   const { type: _t, id, style: styleIn, ...rest } = raw;
   void _t;
   const flat = { ...(styleIn as Record<string, unknown> | undefined), ...rest };
   const isIcon = type === 'icon';
-  const defaults = { x: 0, y: 0, width: isIcon ? ICON_DEFAULT_SIZE : 100, height: isIcon ? ICON_DEFAULT_SIZE : 100, rotation: 0 };
+  // Without a position, a child of a stack Layout_Frame goes after the children already there.
+  const parent = tx && typeof raw['parentId'] === 'string' && raw['x'] === undefined && raw['y'] === undefined ? tx.doc.elements.find((e) => e.id === raw['parentId']) : undefined;
+  const at = parent ? stackAppendPoint(parent, tx!.doc.elements) : undefined;
+  const defaults = { x: at?.x ?? 0, y: at?.y ?? 0, width: isIcon ? ICON_DEFAULT_SIZE : 100, height: isIcon ? ICON_DEFAULT_SIZE : 100, rotation: 0 };
   const n = normalise(type, flat, { width: defaults.width, height: defaults.height }, where);
+  if (tx && ('bindings' in n.top || 'styleRefs' in n.top)) resolveLinks(tx, type, undefined, n.top, n.style, where);
   const el: Record<string, unknown> = {
     ...defaults,
     ...typeDefaults(type),
@@ -577,17 +776,64 @@ const createTool: ToolDefinition<{ elements: Record<string, unknown>[] }, { crea
     board: boardProp(),
     elements: s.array(s.union('type', createItemSchemas()), { minItems: 1, maxItems: MAX_SELECTED }),
   }),
-  outputSchema: s.object({ created: itemsOutput(), ids: s.array(s.string()) }),
+  outputSchema: s.object({ created: itemsOutput(), ids: s.array(s.string()), warnings: s.opt(s.array(s.string())) }),
   boardResolution: 'required-or-active',
   handler(ctx, input) {
     const tx = needTx(ctx);
-    const created = input.elements.map((raw, i) => tx.create(buildElement(raw, i)));
+    const created = input.elements.map((raw, i) => tx.create(buildElement(raw, i, tx)));
     assertFrameNesting(tx, created.map((e) => e.id));
     return { created, ids: created.map((e) => e.id) };
   },
 };
 
 // --- update -------------------------------------------------------------------------------------
+
+/** One axis of a constraint: the child's new start and length inside the resized parent span. */
+function constrainAxis(mode: string, c0: number, cl: number, p0: number, pl: number, n0: number, nl: number): [number, number] {
+  const before = c0 - p0;
+  const after = p0 + pl - (c0 + cl);
+  switch (mode) {
+    case 'right':
+    case 'bottom':
+      return [n0 + nl - after - cl, cl];
+    case 'leftRight':
+    case 'topBottom':
+      return [n0 + before, Math.max(MIN_SIZE, nl - before - after)];
+    case 'center':
+      return [n0 + nl / 2 + (c0 + cl / 2 - (p0 + pl / 2)) - cl / 2, cl];
+    case 'scale': {
+      const k = pl > 0 ? nl / pl : 1;
+      return [n0 + before * k, Math.max(MIN_SIZE, cl * k)];
+    }
+    default:
+      return [n0 + before, cl];
+  }
+}
+
+/**
+ * After frames are resized by element.update, moves and resizes their direct children that carry
+ * `constraints` (Layout_Frames arrange their own children, so they are skipped). Children that were
+ * themselves part of the update keep the values they were given.
+ */
+function applyConstraints(tx: Tx, before: ReadonlyMap<string, Element>, updated: ReadonlySet<string>): void {
+  const round = (v: number): number => Math.round(v * 100) / 100;
+  for (const [id, old] of before) {
+    if (old.type !== 'frame' || old.layout !== undefined) continue;
+    const now = tx.doc.elements.find((e) => e.id === id);
+    if (!now || (now.width === old.width && now.height === old.height)) continue;
+    for (const child of tx.doc.elements) {
+      if (child.parentId !== id || child.constraints === undefined || updated.has(child.id)) continue;
+      const [x, width] = constrainAxis(child.constraints.horizontal, child.x, child.width, old.x, old.width, now.x, now.width);
+      const [y, height] = constrainAxis(child.constraints.vertical, child.y, child.height, old.y, old.height, now.y, now.height);
+      const patch: Record<string, number> = {};
+      if (round(x) !== child.x) patch['x'] = round(x);
+      if (round(y) !== child.y) patch['y'] = round(y);
+      if (round(width) !== child.width) patch['width'] = round(width);
+      if (round(height) !== child.height) patch['height'] = round(height);
+      if (Object.keys(patch).length > 0) tx.update(child.id, patch as ElementPatch);
+    }
+  }
+}
 
 interface UpdateInput extends Selector {
   set: Record<string, unknown>;
@@ -598,7 +844,7 @@ const updateTool: ToolDefinition<UpdateInput, { updated: number; ids: string[] }
   description:
     'Update 1 to 1000 elements chosen by `ids`, `type`, or a property `filter` (conditions are combined). `set` holds the properties to apply to every selected element; each value is validated against its range.',
   inputSchema: s.object({ ...selectorShape(), set: s.object({}) }),
-  outputSchema: s.object({ updated: s.integer({ min: 0 }), ids: s.array(s.string()) }),
+  outputSchema: s.object({ updated: s.integer({ min: 0 }), ids: s.array(s.string()), warnings: s.opt(s.array(s.string())) }),
   boardResolution: 'required-or-active',
   handler(ctx, input) {
     const tx = needTx(ctx);
@@ -607,6 +853,9 @@ const updateTool: ToolDefinition<UpdateInput, { updated: number; ids: string[] }
     // Validate every element before touching the document; any failure aborts the whole call.
     const patches = picked.map((el) => {
       const n = normalise(el.type, input.set, el, `element ${el.id}`);
+      if (el.bindings !== undefined || el.styleRefs !== undefined || 'bindings' in n.top || 'styleRefs' in n.top) {
+        resolveLinks(tx, el.type, el, n.top, n.style, `element ${el.id}`);
+      }
       const patch: Record<string, unknown> = { ...n.top };
       const style: Record<string, unknown> = { ...n.style };
       const radii = (el.style as { cornerRadii?: readonly number[] }).cornerRadii;
@@ -619,8 +868,10 @@ const updateTool: ToolDefinition<UpdateInput, { updated: number; ids: string[] }
       if (Object.keys(style).length > 0) patch['style'] = style;
       return { id: el.id, patch: patch as ElementPatch };
     });
+    const before = new Map(picked.map((el) => [el.id, el]));
     for (const p of patches) tx.update(p.id, p.patch);
     if ('parentId' in input.set) assertFrameNesting(tx, patches.map((p) => p.id));
+    if ('width' in input.set || 'height' in input.set) applyConstraints(tx, before, new Set(patches.map((p) => p.id)));
     return { updated: patches.length, ids: patches.map((p) => p.id) };
   },
 };
@@ -717,6 +968,57 @@ function needTx(ctx: ToolContext): Tx {
 
 export const elementTools: ToolDefinition[] = [createTool, updateTool, queryTool, deleteTool];
 
-export function registerElementTools(registry: Pick<DefaultToolRegistry, 'register'>): void {
-  for (const t of elementTools) registry.register(t);
+export interface ElementToolOptions {
+  /** Installed font families once known (undefined while unknown: then only clearly missing fonts warn). */
+  installedFonts?: () => readonly string[] | undefined;
+}
+
+/**
+ * Missing-font warnings for the given elements: a font that is not bundled, registered or installed
+ * renders with sans-serif, so the agent is told which elements are affected and what to use instead.
+ */
+export function fontWarnings(
+  doc: Pick<BoardDocument, 'elements' | 'fonts' | 'tokens'>,
+  ids: readonly string[],
+  installed: readonly string[] | undefined,
+): string[] {
+  const byFamily = new Map<string, string[]>();
+  const wanted = new Set(ids);
+  const fonts = doc.tokens?.fonts as Record<string, string> | undefined;
+  for (const el of doc.elements) {
+    if (!wanted.has(el.id) || !('fontFamily' in el) || typeof el.fontFamily !== 'string') continue;
+    const name = tokenRefName(el.fontFamily);
+    const family = name === undefined ? el.fontFamily : (fonts?.[name] ?? 'sans-serif');
+    if (fontStatus(family, doc.fonts ?? [], installed) !== 'missing') continue;
+    const list = byFamily.get(family) ?? [];
+    list.push(el.id);
+    byFamily.set(family, list);
+  }
+  const out: string[] = [];
+  for (const [family, els] of byFamily) {
+    const shown = els.slice(0, 5).join(', ') + (els.length > 5 ? ` and ${els.length - 5} more` : '');
+    out.push(`element${els.length > 1 ? 's' : ''} ${shown}: ${missingFontMessage(family, 'missing')}`);
+  }
+  return out;
+}
+
+/** Adds `warnings` to a create/update result when a touched element uses a font that will not render. */
+function withFontWarnings<I, O extends { ids: string[] }>(def: ToolDefinition<I, O>, options: ElementToolOptions): ToolDefinition<I, O & { warnings?: string[] }> {
+  return {
+    ...def,
+    handler(ctx, input) {
+      const out = def.handler(ctx, input) as O;
+      const tx = ctx.tx;
+      if (!tx) return out;
+      const warnings = fontWarnings(tx.doc, out.ids, options.installedFonts?.());
+      return warnings.length > 0 ? { ...out, warnings } : out;
+    },
+  };
+}
+
+export function registerElementTools(registry: Pick<DefaultToolRegistry, 'register'>, options: ElementToolOptions = {}): void {
+  registry.register(withFontWarnings(createTool, options) as ToolDefinition);
+  registry.register(withFontWarnings(updateTool, options) as ToolDefinition);
+  registry.register(queryTool);
+  registry.register(deleteTool);
 }

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+temp/
+dist-site/
 *.vsix
 test/perf/results/
 out-int/
