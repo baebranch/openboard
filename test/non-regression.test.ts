@@ -34,10 +34,10 @@ describe('non-regression guard fixtures', () => {
     it('opens without error, read-only state, or modification', () => {
       const r = open(name);
       expect(r.readOnly).toBe(false);
-      // Req 3.5: a version 1 file is migrated to version 2 in memory (identity); the serializer
-      // still writes version 1 because the document has no Schema_V2_Feature.
+      // Req 3.5: a version 1 file is migrated to the current version (3) in memory (identity); the
+      // serializer still writes version 1 because the document has no Schema_V2/V3 feature.
       expect(r.migratedFrom).toBe(1);
-      expect(r.doc.schemaVersion).toBe(2);
+      expect(r.doc.schemaVersion).toBe(3);
       const model = new BoardModel('x', r.doc, { history: new UndoHistory(), now: () => FIXED_NOW });
       let changes = 0;
       model.onDidChange(() => changes++);

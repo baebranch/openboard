@@ -4,6 +4,7 @@
  * (or outside a webview) only the generic CSS families are offered.
  */
 import { useSyncExternalStore } from 'react';
+import { BUNDLED_FONT_FAMILIES } from '../core/text/fonts';
 
 /** CSS generic families: always available, listed first. */
 export const GENERIC_FONT_FAMILIES: readonly string[] = ['sans-serif', 'serif', 'monospace', 'system-ui', 'cursive'];
@@ -56,11 +57,16 @@ export const FONT_RESULT_LIMIT = 200;
  * case-insensitively. Families containing the query (case-insensitive) match; those starting
  * with it sort first. An empty query lists everything up to the limit.
  */
-export function searchFonts(installed: readonly string[] | undefined, query: string): string[] {
+export function searchFonts(
+  installed: readonly string[] | undefined,
+  query: string,
+  /** Families listed first: the bundled web fonts and the board's registered fonts (they render everywhere). */
+  featured: readonly string[] = BUNDLED_FONT_FAMILIES,
+): string[] {
   const q = query.trim().toLowerCase();
   const seen = new Set<string>();
   const all: string[] = [];
-  for (const f of [...GENERIC_FONT_FAMILIES, ...(installed ?? [])]) {
+  for (const f of [...featured, ...GENERIC_FONT_FAMILIES, ...(installed ?? [])]) {
     const k = f.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
@@ -82,3 +88,6 @@ export function fontPreview(family: string): string {
   if (GENERIC_FONT_FAMILIES.includes(family)) return family;
   return `"${family.replace(/["\\]/g, '')}", sans-serif`;
 }
+
+/** Font file types the panel accepts for registration. */
+export const FONT_FILE_ACCEPT = '.ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2';

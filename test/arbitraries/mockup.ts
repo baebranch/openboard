@@ -20,7 +20,7 @@
 import fc from 'fast-check';
 import { effectiveSchemaVersion } from '../../src/core/format/schema-version';
 import { MOCKUP_FIELD_SPECS } from '../../src/core/model/mockup-fields';
-import type { BoardDocument, Color, Element, ElementType } from '../../src/core/model/types';
+import type { BoardDocument, Color, Element, ElementType, StyleDef } from '../../src/core/model/types';
 import type { Override } from '../../src/core/components/types';
 import type { LayoutSpec, Sizing, Spacing } from '../../src/core/layout/types';
 import { CROSS_AXIS_ALIGNS, MAIN_AXIS_ALIGNS, SIZING_MODES, STACK_DIRECTIONS } from '../../src/core/layout/types';
@@ -131,6 +131,30 @@ const arbFit = fc.constantFrom('cover' as const, 'contain' as const, 'stretch' a
 const arbOpacity = fc.integer({ min: 0, max: 100 });
 const arbDim = fc.integer({ min: 1, max: 2000 });
 
+const arbEffectHex = fc.constantFrom('#000000', '#ffffff', '#6366f1', '#0f172a1f');
+const arbSide = fc.integer({ min: 0, max: 8 });
+const arbShadow = fc.record(
+  {
+    type: fc.constantFrom('drop' as const, 'inner' as const),
+    x: fc.integer({ min: -20, max: 20 }),
+    y: fc.integer({ min: -20, max: 20 }),
+    blur: fc.integer({ min: 0, max: 40 }),
+    spread: fc.integer({ min: -10, max: 10 }),
+    color: arbEffectHex,
+    opacity: arbOpacity,
+  },
+  { requiredKeys: ['type', 'x', 'y', 'blur', 'spread', 'color'] },
+);
+const arbGradient = fc.record(
+  {
+    type: fc.constantFrom('linear' as const, 'radial' as const, 'angular' as const),
+    angle: fc.integer({ min: 0, max: 359 }),
+    center: fc.record({ x: fc.constantFrom(0, 0.25, 0.5, 1), y: fc.constantFrom(0, 0.5, 0.75, 1) }),
+    stops: fc.array(fc.record({ offset: fc.constantFrom(0, 0.3, 0.5, 1), color: arbEffectHex }), { minLength: 2, maxLength: 4 }),
+  },
+  { requiredKeys: ['type', 'stops'] },
+);
+
 /**
  * Per-element Override. Every Overridable_Property may appear; the keys listed in `required`
  * always do. `root` adds `width` and `height` (only meaningful under the key `''`).
@@ -171,6 +195,8 @@ export interface MockupElementOptions {
   v2?: boolean;
   /** Always set every applicable field instead of a random subset. Default false. */
   force?: boolean;
+  /** Include Schema_V3 visual effect fields (shadows, gradients, borders, ...). Default false. */
+  v3?: boolean;
   id?: string;
 }
 
@@ -201,10 +227,44 @@ export function arbMockupElement(
       layout: { style: false, arb: arbLayoutSpec(names.numbers) },
       sizing: { style: false, arb: arbSizing },
       ignoreLayout: { style: false, arb: fc.boolean() },
+      shadows: { style: true, arb: fc.array(arbShadow, { minLength: 1, maxLength: 3 }) },
+      fillGradient: { style: true, arb: arbGradient },
+      strokeGradient: { style: true, arb: arbGradient },
+      borderWidths: { style: true, arb: fc.tuple(arbSide, arbSide, arbSide, arbSide) },
+      strokeAlign: { style: true, arb: fc.constantFrom('inside', 'center', 'outside') },
+      strokeDash: { style: true, arb: fc.tuple(fc.integer({ min: 0, max: 20 }), fc.integer({ min: 0, max: 20 })) },
+      blendMode: { style: true, arb: fc.constantFrom('normal', 'multiply', 'screen', 'overlay') },
+      layerBlur: { style: true, arb: fc.integer({ min: 0, max: 12 }) },
+      backgroundBlur: { style: true, arb: fc.integer({ min: 0, max: 24 }) },
+      letterSpacing: { style: false, arb: fc.integer({ min: -2, max: 8 }) },
+      lineHeight: { style: false, arb: fc.constantFrom(1, 1.2, 1.5, 2) },
+      paragraphSpacing: { style: false, arb: fc.integer({ min: 0, max: 24 }) },
+      textTransform: { style: false, arb: fc.constantFrom('none', 'uppercase', 'lowercase', 'capitalize') },
+      textDecoration: { style: false, arb: fc.constantFrom('none', 'underline', 'line-through') },
+      maxLines: { style: false, arb: fc.integer({ min: 1, max: 5 }) },
+      textFit: { style: false, arb: fc.constantFrom('none', 'shrink') },
+      textGradient: { style: false, arb: arbGradient },
+      alignSelf: { style: false, arb: fc.constantFrom('start', 'center', 'end', 'stretch') },
+      minWidth: { style: false, arb: fc.integer({ min: 1, max: 40 }) },
+      maxWidth: { style: false, arb: fc.integer({ min: 400, max: 2000 }) },
+      minHeight: { style: false, arb: fc.integer({ min: 1, max: 40 }) },
+      maxHeight: { style: false, arb: fc.integer({ min: 400, max: 2000 }) },
+      constraints: {
+        style: false,
+        arb: fc.record({
+          horizontal: fc.constantFrom('left', 'right', 'leftRight', 'center', 'scale'),
+          vertical: fc.constantFrom('top', 'bottom', 'topBottom', 'center', 'scale'),
+        }),
+      },
+      bindings: { style: false, arb: fc.constant(names.numbers.length > 0 ? { strokeWidth: `token:${names.numbers[0]}` } : {}) },
+      // Links the showcase document's color style (see arbMockupBoardDocument).
+      styleRefs: { style: false, arb: fc.constant({ stroke: SHOWCASE_STYLE.name }) },
     };
-    const active = Object.keys(table).filter(
-      (f) => appliesTo(f, type) && (v2 || !MOCKUP_FIELD_SPECS.find((s) => s.name === f)!.schemaV2),
-    );
+    const v3 = v2 && opts.v3 === true;
+    const active = Object.keys(table).filter((f) => {
+      const spec = MOCKUP_FIELD_SPECS.find((s) => s.name === f)!;
+      return appliesTo(f, type) && (v2 || !spec.schemaV2) && (v3 || !spec.schemaV3);
+    });
     const rec = Object.fromEntries(active.map((f) => [f, table[f]!.arb]));
     const tokenFill = v2 && colors.length > 0 ? fc.option(arbColorOrRef(colors), { nil: undefined }) : fc.constant(undefined);
     const tokenFont =
@@ -416,6 +476,9 @@ function stripV2(base: BoardDocument): BoardDocument {
   };
 }
 
+/** Named color style of the showcase document, linked by the showcase elements' `styleRefs`. */
+export const SHOWCASE_STYLE: StyleDef = { name: 'Showcase', kind: 'color', props: { color: '#336699' } };
+
 /**
  * Board_Document with every Mockup_Field set at least once (including Tokens, components,
  * instances, overrides, layout, sizing, ignoreLayout and icons), mixed with ordinary random
@@ -426,7 +489,7 @@ export function arbMockupBoardDocument(maxBase = 20): fc.Arbitrary<BoardDocument
     .tuple(arbBoardDocument(maxBase), arbTokenCollection(true))
     .chain(([base, tokens]) => {
       const names = tokenNamesOf(tokens);
-      const showcase = fc.tuple(...SHOWCASE_TYPES.map((t, i) => arbMockupElement(t, names, { force: true, id: `mk-${i}` })));
+      const showcase = fc.tuple(...SHOWCASE_TYPES.map((t, i) => arbMockupElement(t, names, { force: true, v3: true, id: `mk-${i}` })));
       const sizingOnIcon = arbMockupElement('icon', names, { force: true, id: 'mk-icon' });
       const wrap = fc.constantFrom<'light' | 'dark' | 'auto'>('light', 'dark', 'auto');
       return fc
@@ -439,8 +502,10 @@ export function arbMockupBoardDocument(maxBase = 20): fc.Arbitrary<BoardDocument
           fc.option(wrap, { nil: undefined }),
         )
         .map(([shown, icon, frames, comps, layout, mode]) => {
-          const doc = withElements(base, [...shown, icon, ...frames, ...comps, ...layout], tokens);
-          return mode === undefined ? doc : { ...doc, settings: { ...doc.settings, activeMode: mode }, schemaVersion: 2 };
+          const doc = { ...withElements(base, [...shown, icon, ...frames, ...comps, ...layout], tokens), styles: [structuredClone(SHOWCASE_STYLE)] };
+          if (mode === undefined) return doc;
+          const withMode = { ...doc, settings: { ...doc.settings, activeMode: mode } };
+          return { ...withMode, schemaVersion: effectiveSchemaVersion(withMode) };
         });
     });
 }

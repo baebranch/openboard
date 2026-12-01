@@ -213,7 +213,7 @@ const TYPE_KEYS: Record<string, string[]> = {
   edge: ['sourceId', 'targetId', 'routing', 'sourceArrow', 'targetArrow', 'label'],
 };
 
-const runs = list(obj(['text', 'bold', 'italic', 'underline']));
+const runs = list(obj(['text', 'bold', 'italic', 'underline', 'strike', 'color', 'fontWeight']));
 const points = list(obj(['x', 'y', 'p']));
 
 function element(v: unknown): unknown {
@@ -235,6 +235,8 @@ export function attachExtras(raw: RawDoc): BoardDocument {
   const rootKeys = ['schemaVersion', 'meta', 'viewport', 'elements', 'assets', 'library', 'settings', ...documentFields()];
   const out = split(raw, rootKeys, {
     tokens: obj(['colors', 'fonts', 'numbers']),
+    styles: list(obj(['name', 'kind', 'description', 'props'])),
+    fonts: list(obj(['family', 'weight', 'style', 'assetId', 'metrics'], { metrics: obj(['ascent', 'descent', 'lineGap', 'fallback', 'widths']) })),
     meta: obj(['id', 'title', 'createdAt', 'modifiedAt', 'generator']),
     viewport: obj(['x', 'y', 'zoom']),
     elements,

@@ -71,10 +71,13 @@ export function endEdit(session: EditSession, el: TextBearing | undefined, runs:
 
 export const STYLE_SHORTCUTS: Readonly<Record<string, RunStyleKey>> = { b: 'bold', i: 'italic', u: 'underline' };
 
-/** Ctrl/Cmd+B/I/U -> the style to toggle, otherwise undefined. */
-export function styleForShortcut(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey?: boolean }): RunStyleKey | undefined {
+/** Ctrl/Cmd+B/I/U, or Ctrl/Cmd+Shift+X for strikethrough -> the style to toggle, otherwise undefined. */
+export function styleForShortcut(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey?: boolean; shiftKey?: boolean }): RunStyleKey | undefined {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return undefined;
-  return STYLE_SHORTCUTS[e.key.toLowerCase()];
+  const k = e.key.toLowerCase();
+  // Plain Ctrl+X stays cut; only the Shift chord toggles strikethrough.
+  if (k === 'x') return e.shiftKey ? 'strike' : undefined;
+  return STYLE_SHORTCUTS[k];
 }
 
 /** Toggle `key` over the character range: removes it when the whole range has it, otherwise applies it. */

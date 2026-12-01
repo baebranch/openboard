@@ -13,7 +13,13 @@ import { registerLayoutTools } from '../../core/tools/layout-tools';
 import { registerTokenTools } from '../../core/tools/token-tools';
 import { registerComponentTools } from '../../core/tools/component-tools';
 import { registerIconTools } from '../../core/tools/icon-tools';
+import { registerFontTools } from '../../core/tools/font-tools';
+import { registerLintTools } from '../../core/tools/lint-tools';
+import { registerStyleTools } from '../../core/tools/style-tools';
+import { registerUiTools } from '../../core/tools/ui-tools';
+import type { FontDecoders } from '../../core/text/font-file';
 import { DefaultToolRegistry, type ToolRegistryOptions } from '../../core/tools/registry';
+import { brotliDecompressSync, inflateSync } from 'node:zlib';
 import { HostBoardResolver, type BoardHost } from '../../core/tools/resolution';
 
 export interface CreateRegistryOptions {
@@ -24,14 +30,27 @@ export interface CreateRegistryOptions {
   lifecycleHost?: BoardLifecycleHost;
   /** Per-window selection store; defaults to an in-memory store. */
   selection?: SelectionStore;
+  /** Installed font families once known (for missing-font warnings); undefined while unknown. */
+  installedFonts?: () => readonly string[] | undefined;
 }
+
+/** WOFF (zlib) and WOFF2 (brotli) decompression for font registration, with an output size cap. */
+const MAX_FONT_DECODED_BYTES = 64 * 1024 * 1024;
+export const nodeFontDecoders: FontDecoders = {
+  inflate: (b) => new Uint8Array(inflateSync(b, { maxOutputLength: MAX_FONT_DECODED_BYTES })),
+  brotli: (b) => new Uint8Array(brotliDecompressSync(b, { maxOutputLength: MAX_FONT_DECODED_BYTES })),
+};
 
 export function createRegistry(options: CreateRegistryOptions): DefaultToolRegistry {
   const registry = new DefaultToolRegistry({
     validators: options.validators,
     resolver: new HostBoardResolver(options.boardHost),
   });
-  registerElementTools(registry);
+  registerElementTools(registry, options.installedFonts ? { installedFonts: options.installedFonts } : {});
+  registerFontTools(registry, { decoders: nodeFontDecoders });
+  registerLintTools(registry, options.installedFonts ? { installedFonts: options.installedFonts } : {});
+  registerStyleTools(registry);
+  registerUiTools(registry);
   registerArrangeTools(registry);
   registerConnectTools(registry);
   registerLayoutTools(registry);

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from '../src/core/format/parser';
 import { serialize } from '../src/core/format/serializer';
 import { MigrationRegistry, MIGRATIONS } from '../src/core/format/migrations';
-import { hasSchemaV2Feature } from '../src/core/format/schema-version';
+import { hasSchemaV2Feature, hasSchemaV3Feature } from '../src/core/format/schema-version';
 import { loadFromBytes } from '../src/host/editor/loader';
 import { BoardDocumentState } from '../src/host/editor/state';
 import { getBoardValidator } from './helpers/validator';
@@ -36,12 +36,12 @@ const board = (version: number, elements: unknown[] = [], more: Record<string, u
     ...more,
   });
 
-describe('v1 files open as v2 in memory (Req 3.7)', () => {
-  it('opens the v1 fixture silently as version 2, writable', () => {
+describe('v1 files open as the current version in memory (Req 3.7)', () => {
+  it('opens the v1 fixture silently as version 3, writable', () => {
     const r = open(fx('v1.json'));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.schemaVersion).toBe(2);
+    expect(r.doc.schemaVersion).toBe(3);
     expect(r.readOnly).toBe(false);
     expect(r.migratedFrom).toBe(1);
   });
@@ -62,14 +62,15 @@ describe('v1 files open as v2 in memory (Req 3.7)', () => {
 });
 
 describe('v2 files with a Schema_V2_Feature (Req 3.8)', () => {
-  it('opens the v2 fixture unmigrated, writable, and keeps version 2 on save', () => {
+  it('opens the v2 fixture migrated to version 3 in memory, writable, and keeps version 2 on save', () => {
     const r = open(fx('v2.json'));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.readOnly).toBe(false);
-    expect(r.migratedFrom).toBeUndefined();
-    expect(r.doc.schemaVersion).toBe(2);
+    expect(r.migratedFrom).toBe(2);
+    expect(r.doc.schemaVersion).toBe(3);
     expect(hasSchemaV2Feature(r.doc)).toBe(true);
+    expect(hasSchemaV3Feature(r.doc)).toBe(false);
     const out = json(serialize(r.doc));
     expect(out['schemaVersion']).toBe(2);
     expect(out['tokens']).toEqual({ colors: { brand: '#336699' } });
@@ -82,8 +83,43 @@ describe('v2 files with a Schema_V2_Feature (Req 3.8)', () => {
   });
 });
 
+describe('v3 files with a visual effect', () => {
+  it('opens the v3 fixture unmigrated, writable, and keeps version 3 and the effects on save', () => {
+    const r = open(fx('v3.json'));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.readOnly).toBe(false);
+    expect(r.migratedFrom).toBeUndefined();
+    expect(r.doc.schemaVersion).toBe(3);
+    expect(hasSchemaV3Feature(r.doc)).toBe(true);
+    const out = json(serialize(r.doc));
+    expect(out['schemaVersion']).toBe(3);
+    const style = out['elements'][0]['style'];
+    expect(style['shadows']).toHaveLength(1);
+    expect(style['fillGradient']['type']).toBe('linear');
+    expect(style['strokeAlign']).toBe('inside');
+    expect(style['extra']).toBeUndefined();
+  });
+
+  it('saves as version 2 again once every effect is removed', () => {
+    const r = open(fx('v3.json'));
+    if (!r.ok) throw new Error('parse failed');
+    const el = r.doc.elements[0]!;
+    const { shadows: _s, fillGradient: _g, strokeAlign: _a, blendMode: _b, ...style } = el.style;
+    const doc = { ...r.doc, elements: [{ ...el, style }], tokens: { colors: { brand: '#336699' } } };
+    expect(json(serialize(doc))['schemaVersion']).toBe(2);
+  });
+
+  it('simulates an older build (current = 2) refusing a schema 3 file, which then opens read-only', () => {
+    const registry = new MigrationRegistry(MIGRATIONS);
+    const res = registry.migrate(json(fx('v3.json')), 2);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toBe('newer');
+  });
+});
+
 describe('files newer than the current build open read-only (Req 3.9)', () => {
-  const text = board(3, [rect({ futureThing: { a: 1 } })], { futureRoot: [1, 2, 3] });
+  const text = board(4, [rect({ futureThing: { a: 1 } })], { futureRoot: [1, 2, 3] });
 
   it('parses as read-only with the raw text retained', () => {
     const r = open(text);

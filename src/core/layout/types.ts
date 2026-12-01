@@ -34,14 +34,27 @@ export interface LayoutConfig {
   padding: LayoutPadding;
   mainAlign: MainAxisAlign;
   crossAlign: CrossAxisAlign;
+  /** `stack` (default) or `grid`. */
+  mode?: LayoutMode;
+  /** Stack: start a new line when the next child does not fit the main axis. */
+  wrap?: boolean;
+  /** Gap between wrapped lines or grid rows; default `gap`. */
+  rowGap?: number;
+  /** Grid: number of columns (1..100); children fill rows left to right in visual order. */
+  columns?: number;
 }
 
+export const LAYOUT_MODES = ['stack', 'grid'] as const;
+export type LayoutMode = (typeof LAYOUT_MODES)[number];
+export const MAX_GRID_COLUMNS = 100;
+
 /**
- * A layout as stored on a Frame: gap and padding sides may be Token_References to number
+ * A layout as stored on a Frame: gap, rowGap and padding sides may be Token_References to number
  * Tokens (Req 11.15). Every LayoutConfig is a LayoutSpec.
  */
-export interface LayoutSpec extends Omit<LayoutConfig, 'gap' | 'padding'> {
+export interface LayoutSpec extends Omit<LayoutConfig, 'gap' | 'padding' | 'rowGap'> {
   gap: Spacing;
+  rowGap?: Spacing;
   padding: { top: Spacing; right: Spacing; bottom: Spacing; left: Spacing };
 }
 

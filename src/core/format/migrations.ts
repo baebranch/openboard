@@ -58,7 +58,16 @@ export class MigrationRegistry {
  * so nothing needs defaults and no existing property changes. The serializer writes
  * version 1 again when the document has no Schema_V2_Feature.
  */
-export const MIGRATIONS: readonly Migration[] = [{ from: 1, migrate: (doc) => doc }];
+export const MIGRATIONS: readonly Migration[] = [
+  { from: 1, migrate: (doc) => doc },
+  // v2 -> v3 adds optional fields only: visual effects (shadows, gradients, borderWidths, strokeAlign,
+  // strokeDash, blendMode, layerBlur, backgroundBlur), typography (letterSpacing, lineHeight,
+  // paragraphSpacing, textTransform, textDecoration, maxLines, textFit, textGradient, run color /
+  // fontWeight / strike) and registered fonts (`fonts`, font Assets). Nothing changes in existing
+  // documents; the serializer writes the lowest version that can represent the document, so boards
+  // without these features stay readable by older builds.
+  { from: 2, migrate: (doc) => doc },
+];
 
 export const defaultMigrationRegistry = new MigrationRegistry(MIGRATIONS);
 

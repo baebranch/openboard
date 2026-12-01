@@ -26,6 +26,18 @@ export interface UiState {
   selection: readonly ElementId[];
   /** Icon chosen in the icon picker; the Icon tool places this name on click (Req 23.3). */
   iconName: string | undefined;
+  /**
+   * Tool palette toggle for the connector drag points: true or false pins them shown or hidden for this
+   * window; undefined follows the `openboard.showConnectionPoints` setting.
+   */
+  connectionPoints: boolean | undefined;
+  /** True while Alt (Option) is held with the canvas focused: the drag points show temporarily. */
+  altHeld: boolean;
+}
+
+/** Whether the connector drag points are drawn: pinned by the toggle or setting, or Alt is held. */
+export function connectionPointsVisible(state: Pick<UiState, 'connectionPoints' | 'altHeld'>, setting: boolean | undefined): boolean {
+  return state.altHeld || (state.connectionPoints ?? setting ?? false);
 }
 
 const EMPTY: readonly ElementId[] = Object.freeze([]) as readonly ElementId[];
@@ -35,7 +47,7 @@ function sameIds(a: readonly ElementId[], b: readonly ElementId[]): boolean {
 }
 
 export class UiStateStore {
-  private state: UiState = { activeTool: 'select', selection: EMPTY, iconName: undefined };
+  private state: UiState = { activeTool: 'select', selection: EMPTY, iconName: undefined, connectionPoints: undefined, altHeld: false };
   private listeners = new Set<() => void>();
 
   subscribe = (l: () => void): (() => void) => {
@@ -56,6 +68,15 @@ export class UiStateStore {
 
   setIconName = (name: string | undefined): void => {
     if (name !== this.state.iconName) this.set({ iconName: name });
+  };
+
+  /** Pin the connector drag points shown or hidden for this window (undefined: follow the setting). */
+  setConnectionPoints = (on: boolean | undefined): void => {
+    if (on !== this.state.connectionPoints) this.set({ connectionPoints: on });
+  };
+
+  setAltHeld = (held: boolean): void => {
+    if (held !== this.state.altHeld) this.set({ altHeld: held });
   };
 
   private cancelListeners = new Set<() => void>();

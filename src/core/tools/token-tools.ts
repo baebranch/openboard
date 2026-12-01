@@ -61,6 +61,7 @@ function totalReferences(tx: Tx, category: TokenCategory, name: string): number 
   let n = 0;
   for (const el of tx.doc.elements) n += countTokenReferences(el, category, name);
   for (const c of tx.doc.library) n += countTokenReferences(c, category, name);
+  if (tx.doc.styles) n += countTokenReferences(tx.doc.styles, category, name);
   return n;
 }
 
@@ -211,6 +212,12 @@ const renameTool: ToolDefinition<RenameInput, RenameOutput> = {
     }
     if (input.newName === input.name) return { ...input, elements: 0, library: 0 };
     tx.renameToken(input.category, input.name, input.newName);
+    // Named styles first, so the Style_Pass writes the new name onto linked elements.
+    const styles = tx.doc.styles;
+    if (styles) {
+      const next = renameTokenReferences(styles, input.category, input.name, input.newName);
+      if (next !== styles) tx.setStyles(next);
+    }
     const changed = rewriteReferences(tx, (v) => renameTokenReferences(v, input.category, input.name, input.newName));
     return { ...input, elements: changed.elements.length, library: changed.library };
   },
@@ -290,6 +297,7 @@ const listTool: ToolDefinition<ListInput, { tokens: TokenInfo[] }> = {
     };
     for (const el of doc.elements) tally(el);
     for (const c of doc.library) tally(c);
+    if (doc.styles) tally(doc.styles);
     const tokens: TokenInfo[] = [];
     for (const category of TOKEN_CATEGORIES) {
       if (input.category && input.category !== category) continue;
@@ -338,6 +346,12 @@ const detachTool: ToolDefinition<DetachInput, { ids: string[] }> = {
     const tokens = tx.doc.tokens;
     // A two-valued color detaches to the stored mode's value; `auto` has no theme kind here, so light.
     const mode = resolveMode(tx.doc.settings?.activeMode);
+    // A board-wide detach also detaches named styles; otherwise the Style_Pass would write the references back.
+    const styles = tx.doc.styles;
+    if (!scope && styles) {
+      const next = detachTokenReferences(styles, tokens, { ...(only ? { only } : {}), fallback: DETACH_FALLBACK, mode });
+      if (next !== styles) tx.setStyles(next);
+    }
     const changed = rewriteReferences(
       tx,
       (v) => detachTokenReferences(v, tokens, { ...(only ? { only } : {}), fallback: DETACH_FALLBACK, mode }),

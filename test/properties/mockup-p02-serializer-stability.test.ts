@@ -30,7 +30,8 @@ describe('Feature: mockup-design-features, Property 2: Serializer stability', ()
   it('serialize(parse(serialize(doc))) is byte-identical to serialize(doc)', () => {
     // **Validates: Requirements 3.11**
     fc.assert(fc.property(arbMockupBoardDocument(), expectStable), { numRuns: 100 });
-  });
+    // Every showcase element now also carries visual effects, so 100 full documents need more than the default 5 s.
+  }, 30000);
 
   it('holds for v1, v2, nested-frame, component-nesting, and layout-tree documents', () => {
     // **Validates: Requirements 3.11**

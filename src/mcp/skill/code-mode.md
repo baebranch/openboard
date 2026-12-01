@@ -91,6 +91,39 @@ const { items } = await b.query({ ids: ["col", "t", "i", "r"] });
 return items.map((e) => [e.id, e.x, e.y, e.width, e.height]);
 ```
 
+Visual effects: keep shared shadow and gradient values in constants (or an effect style) so every card matches. Effect colors are hex or `token:<name>`:
+
+```js
+const b = ob.board();
+const elevation = [
+  { type: "drop", x: 0, y: 1, blur: 2, spread: 0, color: "#0f172a", opacity: 8 },
+  { type: "drop", x: 0, y: 8, blur: 24, spread: -4, color: "#0f172a", opacity: 12 },
+];
+await b.create([
+  { id: "card", type: "rectangle", x: 0, y: 0, width: 320, height: 180, cornerRadius: 16,
+    fill: "#ffffff", stroke: "#e5e7eb", strokeWidth: 1, strokeAlign: "inside", shadows: elevation },
+  { id: "cta", type: "rectangle", x: 24, y: 120, width: 120, height: 40, cornerRadius: 10, strokeWidth: 0,
+    fillGradient: { type: "linear", angle: 135, stops: [{ offset: 0, color: "#6366f1" }, { offset: 1, color: "#8b5cf6" }] },
+    shadows: [{ type: "inner", x: 0, y: 1, blur: 0, spread: 0, color: "#ffffff", opacity: 25 }] },
+  { id: "divider", type: "rectangle", x: 0, y: 60, width: 320, height: 1, stroke: "#e5e7eb", borderWidths: [0, 0, 1, 0] },
+]);
+await b.update(["cta"], { shadows: null }); // null removes an effect
+```
+
+Typography: keep text styles in constants and use a bundled font. `create` logs a warning (in the run's logs) for a font that will render as sans-serif; `update` returns them as `warnings`:
+
+```js
+const b = ob.board();
+const body = { fontFamily: "Inter", fontSize: 14, lineHeight: 1.45, textWrap: "wrap" };
+await b.create([
+  { id: "title", type: "text", fontFamily: "Inter", fontSize: 24, fontWeight: 700, letterSpacing: -0.3, text: "Settings" },
+  { id: "desc", type: "text", y: 36, width: 280, height: 40, ...body, maxLines: 2, text: "Manage your account, notifications and billing preferences in one place." },
+  { id: "tag", type: "text", y: 84, fontFamily: "Inter", fontSize: 11, fontWeight: 600, letterSpacing: 0.8, textTransform: "uppercase", text: "beta" },
+]);
+const u = await b.update(["title"], { fontFamily: "Poppins" });
+if (u.warnings) return u.warnings;
+```
+
 Components, instances, overrides and detach:
 
 ```js
@@ -102,6 +135,35 @@ await b.resetOverride({ id: inst.id, childId: "t", property: "text" });
 await b.detachInstance(inst.id);
 await b.tokenMode("dark");
 return await b.components();
+```
+
+UI components, named styles, bindings, then check the work (topic `design` has the details):
+
+```js
+const b = ob.board();
+const form = await b.ui.card({ x: 0, y: 0, title: "Sign in", text: "Use your work account.", width: 360 });
+await b.ui.input({ parentId: form.id, label: "Email", placeholder: "you@company.com", width: 312 });
+await b.ui.button({ parentId: form.id, label: "Continue", variant: "primary", size: "lg", width: 312 });
+await b.createStyle({ name: "Elevation 2", kind: "effect",
+  props: { shadows: [{ type: "drop", x: 0, y: 12, blur: 32, spread: -8, color: "token:shadow", opacity: 18 }] } });
+await b.applyStyle({ ids: [form.id], slot: "effect", name: "Elevation 2" });
+await b.updateToken({ category: "numbers", name: "radius-lg", value: 20 }); // every bound radius follows
+const first = await b.preview({ ids: [form.id] });
+await b.update([form.id], { width: 400 });
+const again = await b.preview({ ids: [form.id], compareTo: first.snapshot });
+const { findings } = await b.lint({ ids: [form.id] });
+return { changed: again.changes?.summary, findings: findings.map((f) => f.message) };
+```
+
+Many edits where some may fail, without losing the rest:
+
+```js
+const r = await ob.board().batch([
+  { tool: "element.update", input: { ids: ["title"], set: { fontSize: 28 } } },
+  { tool: "element.update", input: { ids: ["maybe-missing"], set: { x: 0 } } },
+], { continueOnError: true });
+const res = await ob.board().attempt(() => ob.board().remove("maybe-missing"));
+return { failed: r.errors?.map((e) => e.reason), removed: res.ok };
 ```
 
 Several boards in one run:

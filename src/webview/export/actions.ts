@@ -6,6 +6,7 @@ import { renderToSvg } from '../../core/export/svg';
 import { prepareExport } from '../../core/export/scope';
 import type { BoardDocument, ElementId } from '../../core/model/types';
 import type { RenderSpec, WebviewToHost } from '../../shared/messages';
+import { BUNDLED_FONT_FACES } from '../../shared/bundled-fonts';
 import { copyOptions } from './model';
 import {
   COPY_FAILED_MESSAGE,
@@ -67,7 +68,7 @@ export async function copyAsPng(
     deps.notify('error', prep.error.message);
     return false;
   }
-  const svg = renderToSvg(doc, prep.value.elements, { padding: 0, background: 'white', matchTheme: false });
+  const svg = renderToSvg(doc, prep.value.elements, { padding: 0, background: 'white', matchTheme: false, fontFaces: BUNDLED_FONT_FACES });
   if (!svg.ok) {
     deps.notify('error', svg.error.message);
     return false;

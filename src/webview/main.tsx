@@ -5,6 +5,7 @@ import { App } from './App';
 import { emitHostViewport, emitViewCommand } from './canvas/viewportBus';
 import { createRenderRequestHandler } from './export/host';
 import { receiveFonts, setFontRequestSender } from './fonts';
+import { loadBoardFonts, loadBundledFonts } from './font-faces';
 import { createMessaging, type VsCodeApi } from './messaging';
 import { initL10n } from './i18n/t';
 import { setOpSender } from './ops';
@@ -32,6 +33,9 @@ const messaging = createMessaging(
 
 setOpSender((m) => messaging.send(m));
 setFontRequestSender(() => messaging.send({ type: 'fonts:request' }));
+// Bundled web fonts for the canvas, plus the board's registered fonts as they arrive.
+loadBundledFonts();
+store.subscribe(() => loadBoardFonts(store.getState().doc));
 window.addEventListener('message', (e: MessageEvent) => messaging.receive(e.data));
 
 const container = document.getElementById('root');

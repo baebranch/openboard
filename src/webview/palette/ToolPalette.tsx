@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { ACTIONS, ActionId, buildAction } from '../actions';
+import { t } from '../i18n/t';
 import { Icon } from '../icons';
 import { dispatchOp } from '../ops';
 import { store as defaultStore, useWebviewState, type WebviewStore } from '../store';
@@ -36,8 +37,10 @@ export function ToolPalette({
   /** Extra controls at the bottom of the palette, below a divider (the board sidebar buttons). */
   footer?: ReactNode;
 }) {
-  const { doc, readOnly } = useWebviewState(store);
-  const { activeTool, selection, iconName } = useUiState(ui);
+  const { doc, readOnly, settings } = useWebviewState(store);
+  const { activeTool, selection, iconName, connectionPoints } = useUiState(ui);
+  // The toggle starts from the `openboard.showConnectionPoints` setting and overrides it for this window.
+  const pointsPinned = connectionPoints ?? settings?.showConnectionPoints ?? false;
   const { setActiveTool, setSelection } = ui;
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const clipboard = useRef<unknown>(undefined);
@@ -195,28 +198,42 @@ export function ToolPalette({
     <>
       <div className="ob-palette">
       <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="ob-palette-tools">
-        {PALETTE_TOOLS.map((t, i) => {
-          const pressed = t.id === activeTool;
+        {PALETTE_TOOLS.map((tool, i) => {
+          const pressed = tool.id === activeTool;
           return (
             <button
-              key={t.id}
+              key={tool.id}
               type="button"
               ref={(el) => {
                 btnRefs.current[i] = el;
               }}
-              aria-label={t.label}
+              aria-label={tool.label}
               aria-pressed={pressed}
-              aria-keyshortcuts={t.shortcut}
-              title={`${t.label} (${t.shortcut})`}
+              aria-keyshortcuts={tool.shortcut}
+              title={`${tool.label} (${tool.shortcut})`}
               tabIndex={pressed ? 0 : -1}
               data-active={pressed ? 'true' : undefined}
-              onClick={() => activate(t.id)}
+              onClick={() => activate(tool.id)}
               onKeyDown={(e) => onToolbarKey(e, i)}
             >
-              <Icon name={t.id} />
+              <Icon name={tool.id} />
             </button>
           );
         })}
+      </div>
+      <div className="ob-palette-divider" role="separator" aria-orientation="horizontal" />
+      <div role="group" aria-label={t('View')} className="ob-panel-buttons">
+        <button
+          type="button"
+          aria-label={t('Show connection points')}
+          aria-pressed={pointsPinned}
+          aria-keyshortcuts="Alt"
+          title={t('Show connection points (hold Alt to show them briefly)')}
+          data-active={pointsPinned ? 'true' : undefined}
+          onClick={() => ui.setConnectionPoints(!pointsPinned)}
+        >
+          <Icon name="connector" />
+        </button>
       </div>
       {footer ? (
         <>

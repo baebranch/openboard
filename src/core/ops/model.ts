@@ -7,6 +7,8 @@ import type {
   BoardDocument,
   BoardMeta,
   BoardSettings,
+  RegisteredFont,
+  StyleDef,
   EdgeProps,
   Element,
   ElementBase,
@@ -65,6 +67,10 @@ export interface Tx {
   removeLibraryComponent(id: string): void;
   setMeta(patch: Partial<BoardMeta>): void;
   setSettings(settings: BoardSettings | undefined): void;
+  /** Replaces the board's registered fonts (an empty list removes the field). */
+  setFonts(fonts: RegisteredFont[] | undefined): void;
+  /** Replaces the board's named styles (an empty list removes the field). */
+  setStyles(styles: StyleDef[] | undefined): void;
   /** Adds a design token. Rejects an invalid or duplicate name, an invalid value, or a full category. */
   createToken(category: TokenCategory, name: string, value: TokenValue): void;
   /** Changes the value of an existing token. Element references are untouched. */
@@ -330,6 +336,8 @@ class Draft implements Tx {
   private viewport: Viewport;
   private settings: BoardSettings | undefined;
   private tokens: TokenCollection | undefined;
+  private fonts: RegisteredFont[] | undefined;
+  private styles: StyleDef[] | undefined;
   private elements: Element[];
   private assets: Asset[];
   private library: LibraryComponent[];
@@ -351,6 +359,8 @@ class Draft implements Tx {
     this.viewport = base.viewport;
     this.settings = base.settings;
     this.tokens = base.tokens;
+    this.fonts = base.fonts;
+    this.styles = base.styles;
     this.elements = base.elements;
     this.assets = base.assets;
     this.library = base.library;
@@ -631,6 +641,38 @@ class Draft implements Tx {
     this.record(fwd, inv);
   }
 
+  setStyles(styles: StyleDef[] | undefined): void {
+    this.assertOpen();
+    const old = this.styles;
+    const next = styles && styles.length > 0 ? styles : undefined;
+    this.styles = next;
+    const fwd: Patch =
+      next === undefined
+        ? { op: 'remove', path: ['styles'] }
+        : { op: old === undefined ? 'add' : 'replace', path: ['styles'], value: next };
+    const inv: Patch =
+      old === undefined
+        ? { op: 'remove', path: ['styles'] }
+        : { op: next === undefined ? 'add' : 'replace', path: ['styles'], value: old };
+    this.record(fwd, inv);
+  }
+
+  setFonts(fonts: RegisteredFont[] | undefined): void {
+    this.assertOpen();
+    const old = this.fonts;
+    const next = fonts && fonts.length > 0 ? fonts : undefined;
+    this.fonts = next;
+    const fwd: Patch =
+      next === undefined
+        ? { op: 'remove', path: ['fonts'] }
+        : { op: old === undefined ? 'add' : 'replace', path: ['fonts'], value: next };
+    const inv: Patch =
+      old === undefined
+        ? { op: 'remove', path: ['fonts'] }
+        : { op: next === undefined ? 'add' : 'replace', path: ['fonts'], value: old };
+    this.record(fwd, inv);
+  }
+
   // --- tokens -------------------------------------------------------------
 
   createToken(category: TokenCategory, name: string, value: TokenValue): void {
@@ -717,6 +759,10 @@ class Draft implements Tx {
     else doc.settings = this.settings;
     if (this.tokens === undefined) delete doc.tokens;
     else doc.tokens = this.tokens;
+    if (this.fonts === undefined) delete doc.fonts;
+    else doc.fonts = this.fonts;
+    if (this.styles === undefined) delete doc.styles;
+    else doc.styles = this.styles;
     return doc;
   }
 

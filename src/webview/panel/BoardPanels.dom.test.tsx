@@ -7,7 +7,7 @@ import { onFocusBounds } from '../canvas/viewportBus';
 import { setOpSender } from '../ops';
 import { getPresentation, startPresentation, stopPresentation } from '../presentation';
 import { WebviewStore } from '../store';
-import { UiStateStore } from '../uiState';
+import { UiStateStore, connectionPointsVisible } from '../uiState';
 import { ToolPalette } from '../palette/ToolPalette';
 import { BoardPanelButtons, BoardPanelsToolbar } from './BoardPanels';
 import { PanelStateStore } from './panelState';
@@ -73,10 +73,31 @@ describe('tool palette footer', () => {
     const { container } = render(<ToolPalette store={store} ui={new UiStateStore()} footer={<BoardPanelButtons panels={new PanelStateStore()} />} />);
     const palette = container.querySelector('.ob-palette')!;
     const children = Array.from(palette.children);
-    expect(children.map((c) => c.getAttribute('role'))).toEqual(['toolbar', 'separator', 'group']);
+    // Tools, the view toggles (connection points), then the sidebar buttons.
+    expect(children.map((c) => c.getAttribute('role'))).toEqual(['toolbar', 'separator', 'group', 'separator', 'group']);
     const tools = screen.getByRole('toolbar', { name: 'Tools' });
     expect(tools.contains(screen.getByRole('button', { name: 'Layers' }))).toBe(false);
     expect(palette.contains(screen.getByRole('button', { name: 'Show sidebar' }))).toBe(true);
+  });
+});
+
+describe('connection points toggle', () => {
+  it('starts from the setting, overrides it for the window, and Alt shows the points while held', () => {
+    const store = new WebviewStore();
+    store.init(board(ELEMENTS), { showConnectionPoints: true } as never, false);
+    const ui = new UiStateStore();
+    render(<ToolPalette store={store} ui={ui} />);
+    const btn = screen.getByRole('button', { name: 'Show connection points' });
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(connectionPointsVisible(ui.getState(), true)).toBe(false);
+    act(() => ui.setAltHeld(true));
+    expect(connectionPointsVisible(ui.getState(), true)).toBe(true);
+    act(() => ui.setAltHeld(false));
+    fireEvent.click(btn);
+    expect(connectionPointsVisible(ui.getState(), false)).toBe(true);
+    expect(connectionPointsVisible({ connectionPoints: undefined, altHeld: false }, undefined)).toBe(false);
   });
 });
 

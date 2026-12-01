@@ -158,6 +158,8 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
       draggable: !el.locked,
       selectable: !el.locked,
       selected: selection.has(el.id),
+      // Each node is its own stacking context, so blending against other nodes is set on the node wrapper.
+      ...(el.style?.blendMode && el.style.blendMode !== 'normal' ? { style: { mixBlendMode: el.style.blendMode } } : {}),
       data: { element: el, assets: el.type === 'image' || el.style?.imageFill ? doc.assets : NO_ASSETS, ...tokensFor(el), ...clipData(el), ...backdropData(el, index) },
     });
   }

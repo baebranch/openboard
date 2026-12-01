@@ -65,3 +65,17 @@ Each entry is listed only when the selection satisfies the matching tool's preco
 | Create Component, Remove Component, component panel list | `openboard.component.create`, `openboard.component.remove`, `openboard.component.list` |
 | Insert Instance, edit or Reset Overrides, Detach Instance | `openboard.component.instance.create`, `openboard.component.instance.override.set`, `openboard.component.instance.override.reset`, `openboard.component.instance.detach` |
 | Icon picker search | `openboard.icon.search` |
+| Font picker: register a font file, list fonts, remove a registered font | `openboard.font.register`, `openboard.font.list`, `openboard.font.remove` |
+| Property panel layout fields (wrap, grid columns, row gap, align self, min/max size) | `openboard.element.update` |
+
+## Agent-only tools
+
+These have no dedicated UI control yet; agents reach them through `openboard_call` or `ob` in code mode.
+
+| Purpose | Tool |
+| --- | --- |
+| Render a PNG preview and diff against an earlier snapshot (`compareTo`) | `openboard.board.preview` |
+| Design checks (overflow, overlap, fonts, contrast, grid, spacing, hard-coded colors) | `openboard.board.lint` |
+| Named text, effect and color styles | `openboard.style.create`, `openboard.style.update`, `openboard.style.delete`, `openboard.style.list`, `openboard.style.apply` |
+| Insert a tokenized UI component (button, input, card, navbar, modal, table, badge, avatar, toggle, tabs, list) | `openboard.ui.create` |
+| Several operations as one undo step, atomic or with `continueOnError` | `openboard.batch` |

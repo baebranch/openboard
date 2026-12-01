@@ -124,8 +124,8 @@ describe.each(ELEMENT_TYPES.map((t) => [t] as const))('%s element', (type) => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.readOnly).toBe(false);
-        // The parser migrates version 1 to 2 in memory (Req 3.5); everything else is unchanged.
-    expect(parsed.doc).toEqual({ ...doc, schemaVersion: 2 });
+        // The parser migrates version 1 to the current version in memory (Req 3.5); everything else is unchanged.
+    expect(parsed.doc).toEqual({ ...doc, schemaVersion: 3 });
     expect(serialize(parsed.doc)).toBe(text);
   });
 

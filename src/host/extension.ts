@@ -12,6 +12,7 @@ import { createMessageValidation } from '../shared/messages';
 import { activateAgentSurface } from './agent/lm-glue';
 import type { OpenBoardApi } from './agent/bridge';
 import { createRegistry } from './agent/registry-setup';
+import { listInstalledFonts } from './fonts';
 import { activateMcp } from './ipc/mcp-glue';
 import { activeBoardEditorUri, createBoardHost, createExportHost, createLifecycleHost, hasActiveBoardEditor } from './board-host';
 import { COMMAND_IDS, exportFormatForPath, planCommand, type CommandKey, type ViewCommand } from './commands';
@@ -136,11 +137,19 @@ export function activate(context: vscode.ExtensionContext): OpenBoardApi {
   });
   providerRef = provider;
 
+  // The installed-font scan (also used by the font picker) runs once in the background; element tools
+  // warn about fonts that will not render once it is known.
+  let installedFonts: readonly string[] | undefined;
+  void listInstalledFonts().then((list) => {
+    installedFonts = list.length > 0 ? list : undefined;
+  });
+
   registry = createRegistry({
     boardHost: createBoardHost(provider),
     exportHost: createExportHost(broker, writer),
     lifecycleHost: createLifecycleHost(provider, writer),
     selection,
+    installedFonts: () => installedFonts,
   });
 
   disposables.push(BoardEditorProvider.register(provider));

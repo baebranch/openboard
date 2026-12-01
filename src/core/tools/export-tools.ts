@@ -17,6 +17,9 @@ import {
   type ExportScope,
 } from '../export';
 import { embedDocument } from '../export/png-chunk';
+import type { FontFaceData } from '../text/fonts';
+import { diffSnapshot, takeSnapshot, type PreviewChanges } from './snapshots';
+import { ToolFailure } from './tool-failure';
 import type { PdfPage } from '../export/pdf';
 import { EXPORT_MAX_PIXELS, SIZE_LIMIT_MESSAGE } from '../export/scope';
 import { framesById, renderFrameSvg, slideFrames } from '../export/slides';
@@ -38,15 +41,8 @@ export interface RasterizeOptions {
 export interface ExportHost {
   rasterize(svg: string, options: RasterizeOptions): Promise<Uint8Array>;
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
-}
-
-class ToolFailure extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
+  /** Bundled font files to embed in exports (the host ships them; the core does not). */
+  fontFaces?(): readonly FontFaceData[];
 }
 
 const MIME: Record<ExportFormat, string> = {
@@ -72,6 +68,7 @@ async function renderOne(
   prepared: { elements: Element[]; bounds?: Bounds; cropped?: boolean },
 ): Promise<Rendered> {
   const svgRes = renderToSvg(doc, prepared.elements, {
+    fontFaces: host.fontFaces?.() ?? [],
     ...(prepared.cropped && prepared.bounds ? { crop: prepared.bounds } : {}),
     padding: opts.padding,
     background: opts.background,
@@ -245,6 +242,7 @@ async function exportFrames(host: ExportHost, doc: BoardDocument, input: ExportI
   }
   const render = (f: Element) => {
     const r = renderFrameSvg(doc, f, {
+      fontFaces: host.fontFaces?.() ?? [],
       background,
       matchTheme: input.matchTheme ?? false,
       ...(input.tokenMode ? { tokenMode: input.tokenMode } : {}),
@@ -288,24 +286,60 @@ async function exportFrames(host: ExportHost, doc: BoardDocument, input: ExportI
 interface PreviewInput {
   board?: string;
   region?: { x: number; y: number; width: number; height: number };
+  frameId?: string;
+  ids?: string[];
   scale?: 1 | 2 | 3 | 4;
   padding?: number;
+  tokenMode?: 'light' | 'dark' | 'active';
+  compareTo?: string;
 }
 
-function previewTool(host: ExportHost): ToolDefinition<PreviewInput, { mimeType: string; data: string; width: number; height: number }> {
+interface PreviewOutput {
+  mimeType: string;
+  data: string;
+  width: number;
+  height: number;
+  /** Pass as `compareTo` on a later preview to get the changes since this one. */
+  snapshot: string;
+  changes?: PreviewChanges;
+}
+
+const previewSchema = () =>
+  s.object({
+    mimeType: s.string(),
+    data: s.string(),
+    width: s.number(),
+    height: s.number(),
+    snapshot: s.string(),
+    changes: s.opt(
+      s.object({
+        added: s.array(s.string()),
+        removed: s.array(s.string()),
+        changed: s.array(s.string()),
+        truncated: s.boolean(),
+        summary: s.string(),
+      }),
+    ),
+  });
+
+function previewTool(host: ExportHost): ToolDefinition<PreviewInput, PreviewOutput> {
   return {
     name: 'openboard.board.preview',
     description:
-      'Render a PNG preview of the whole board or of a `region` ({x, y, width, height} in board coordinates; elements intersecting it are drawn). Returns base64 PNG `data` with `mimeType`. Read-only.',
+      'Render a PNG preview of the whole board, a frame (`frameId`, cut to the frame), elements (`ids`) or a `region` ({x, y, width, height}; elements intersecting it are drawn), optionally in a `tokenMode` (light | dark | active). Returns base64 PNG `data` with `mimeType`, shown as an image. Also returns a `snapshot` id: pass it as `compareTo` on the next preview to get `changes` (ids added, removed and changed since then). Use it after every edit to check your work. Read-only.',
     inputSchema: s.object({
       board: s.opt(s.string({ minLength: 1 })),
       region: s.opt(
         s.object({ x: s.number(), y: s.number(), width: s.number({ min: 0 }), height: s.number({ min: 0 }) }),
       ),
+      frameId: s.opt(s.string({ minLength: 1 })),
+      ids: s.opt(s.array(s.string({ minLength: 1 }), { minItems: 1, maxItems: 1000 })),
       scale: s.opt(s.enum([1, 2, 3, 4])),
       padding: s.opt(s.number()),
+      tokenMode: s.opt(s.enum(['light', 'dark', 'active'])),
+      compareTo: s.opt(s.string({ minLength: 1 })),
     }),
-    outputSchema: s.object({ mimeType: s.string(), data: s.string(), width: s.number(), height: s.number() }),
+    outputSchema: previewSchema(),
     readOnly: true,
     boardResolution: 'required-or-active',
     async: true,
@@ -313,7 +347,16 @@ function previewTool(host: ExportHost): ToolDefinition<PreviewInput, { mimeType:
       if (!ctx.model) throw new ToolFailure('no_board', 'No board is available for this tool');
       const doc = ctx.model.getDocument();
       let scope: ExportScope = { kind: 'board' };
-      if (input.region) {
+      if (input.frameId !== undefined) {
+        const f = doc.elements.find((e) => e.id === input.frameId);
+        if (!f || f.type !== 'frame') throw new ToolFailure('not_found', `Not a frame: ${input.frameId}`);
+        scope = { kind: 'frame', id: f.id };
+      } else if (input.ids) {
+        const known = new Set(doc.elements.map((e) => e.id));
+        const missing = input.ids.filter((id) => !known.has(id));
+        if (missing.length > 0) throw new ToolFailure('not_found', `Unknown element ids: ${missing.slice(0, 10).join(', ')}`);
+        scope = { kind: 'selection', ids: input.ids };
+      } else if (input.region) {
         const region = input.region;
         const ids = doc.elements.filter((e) => intersects(rotatedBounds(e), region)).map((e) => e.id);
         scope = { kind: 'selection', ids };
@@ -325,11 +368,22 @@ function previewTool(host: ExportHost): ToolDefinition<PreviewInput, { mimeType:
         padding: input.padding ?? 0,
         background: 'white',
         matchTheme: false,
+        ...(input.tokenMode ? { tokenMode: input.tokenMode } : {}),
       };
+      // The diff is computed before rendering so an empty scope still reports what changed.
+      const snap = takeSnapshot(ctx.model, doc);
+      const changes = input.compareTo !== undefined ? diffSnapshot(ctx.model, input.compareTo, snap.fingerprints) : undefined;
       const prep = prepareExport(doc, opts);
       if (!prep.ok) throw new ToolFailure(prep.error.code, prep.error.message);
       const out = await renderOne(host, doc, opts, prep.value);
-      return { mimeType: MIME.png, data: toBase64(out.bytes), width: out.width, height: out.height };
+      return {
+        mimeType: MIME.png,
+        data: toBase64(out.bytes),
+        width: out.width,
+        height: out.height,
+        snapshot: snap.id,
+        ...(changes ? { changes } : {}),
+      };
     },
   };
 }

@@ -4,7 +4,15 @@
  * a sizing axis. Every commit is one op, so one Undo_History entry; the Layout_Pass reflow runs in the
  * same transaction on the host. No React here.
  */
-import { CROSS_AXIS_ALIGNS, LAYOUT_SPACING_RANGE, MAIN_AXIS_ALIGNS, SIZING_MODES, STACK_DIRECTIONS } from '../../core/layout/types';
+import {
+  CROSS_AXIS_ALIGNS,
+  LAYOUT_MODES,
+  LAYOUT_SPACING_RANGE,
+  MAIN_AXIS_ALIGNS,
+  MAX_GRID_COLUMNS,
+  SIZING_MODES,
+  STACK_DIRECTIONS,
+} from '../../core/layout/types';
 import type { CrossAxisAlign, LayoutConfig, LayoutSpec, MainAxisAlign, SizingMode, Spacing, StackDirection } from '../../core/layout/types';
 import type { Element, FrameElement } from '../../core/model';
 import type { TokenCollection } from '../../core/tokens/types';
@@ -215,6 +223,89 @@ export function buildLayoutFieldCommit(
     else if (p === 'mainAlign') next.mainAlign = parsed.value as MainAxisAlign;
     else if (p === 'crossAlign') next.crossAlign = parsed.value as CrossAxisAlign;
     else next.gap = parsed.value as Spacing;
+    return { layout: next };
+  });
+  return { ok: true, op: op! };
+}
+
+// --- wrap, grid and row gap --------------------------------------------------------------------
+
+export type LayoutExtraKey = 'mode' | 'wrap' | 'columns' | 'rowGap';
+
+/** Shared value of an optional layout key across the frames with a layout ('' when unset, undefined when mixed). */
+export function layoutExtraValue(frames: readonly FrameElement[], key: LayoutExtraKey): string | undefined {
+  const values = withLayout(frames).map((f) => {
+    const l = f.layout!;
+    switch (key) {
+      case 'mode':
+        return l.mode ?? 'stack';
+      case 'wrap':
+        return l.wrap === true ? 'true' : 'false';
+      case 'columns':
+        return l.columns === undefined ? '' : String(l.columns);
+      case 'rowGap':
+        return l.rowGap === undefined ? '' : String(l.rowGap);
+    }
+  });
+  if (values.length === 0) return '';
+  return values.every((v) => v === values[0]) ? values[0] : undefined;
+}
+
+/**
+ * Op that sets (or, with empty text, clears) `mode`, `wrap`, `columns` or `rowGap` on every selected frame
+ * with a layout. Switching to grid without columns uses 2 columns, so the result is always valid.
+ */
+export function buildLayoutExtraCommit(frames: readonly FrameElement[], key: LayoutExtraKey, raw: string, tokens?: TokenCollection): PanelCommit {
+  const targets = withLayout(frames);
+  if (targets.length === 0) return { ok: false, error: t('Enable Auto Layout before editing it') };
+  const text = raw.trim();
+  let value: string | number | boolean | undefined;
+  switch (key) {
+    case 'mode':
+      if (!(LAYOUT_MODES as readonly string[]).includes(text)) return { ok: false, error: t('{0} must be one of: {1}', 'layout.mode', LAYOUT_MODES.join(', ')) };
+      value = text;
+      break;
+    case 'wrap':
+      if (text !== 'true' && text !== 'false') return { ok: false, error: t('{0} must be true or false', 'layout.wrap') };
+      value = text === 'true';
+      break;
+    case 'columns': {
+      if (text === '') {
+        value = undefined;
+        break;
+      }
+      const n = Number(text);
+      if (!/^\d+$/.test(text) || n < 1 || n > MAX_GRID_COLUMNS) return { ok: false, error: t('{0} must be a whole number from 1 to {1}', 'layout.columns', MAX_GRID_COLUMNS) };
+      value = n;
+      break;
+    }
+    case 'rowGap': {
+      if (text === '') {
+        value = undefined;
+        break;
+      }
+      const parsed = parseLayoutValue('gap', text, tokens);
+      if (!parsed.ok) return { ok: false, error: parsed.error.replace('layout.gap', 'layout.rowGap') };
+      value = parsed.value;
+      break;
+    }
+  }
+  if (key === 'columns' && value === undefined && targets.some((f) => f.layout!.mode === 'grid')) {
+    return { ok: false, error: t('A grid needs a column count') };
+  }
+  const op = buildPerElementOp(targets, (el) => {
+    const next: Record<string, unknown> = { ...(el as FrameElement).layout!, padding: { ...(el as FrameElement).layout!.padding } };
+    if (key === 'mode') {
+      if (value === 'stack') delete next['mode'];
+      else {
+        next['mode'] = 'grid';
+        next['columns'] ??= 2;
+      }
+    } else if (key === 'wrap') {
+      if (value === true) next['wrap'] = true;
+      else delete next['wrap'];
+    } else if (value === undefined) delete next[key];
+    else next[key] = value;
     return { layout: next };
   });
   return { ok: true, op: op! };

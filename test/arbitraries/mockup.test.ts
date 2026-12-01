@@ -52,12 +52,16 @@ describe('mockup arbitraries', () => {
     fc.assert(
       fc.property(arbMockupBoardDocument(), (doc) => {
         expectValid(doc);
-        expect(doc.schemaVersion).toBe(2);
+        // The showcase carries visual effects, so Schema_Version 3 is the lowest representable.
+        expect(doc.schemaVersion).toBe(3);
         expect(Object.keys(doc.tokens ?? {}).sort()).toEqual(['colors', 'fonts', 'numbers']);
-        for (const spec of [...MOCKUP_FIELD_SPECS, ...DOCUMENT_FIELD_SPECS]) {
+        // `fonts` needs a real font file; registration and round trip are covered by font-tools.test.ts.
+        for (const spec of [...MOCKUP_FIELD_SPECS, ...DOCUMENT_FIELD_SPECS].filter((s) => s.name !== 'fonts')) {
           const present =
             spec.name === 'tokens'
               ? doc.tokens !== undefined
+              : spec.name === 'styles'
+                ? (doc.styles?.length ?? 0) > 0
               : doc.elements.some((e) => {
                   const r = e as unknown as Record<string, unknown>;
                   return spec.name in r || spec.name in e.style;
@@ -80,8 +84,8 @@ describe('mockup arbitraries', () => {
         const parsed = parse(serialize(doc), { validator });
         expect(parsed.ok).toBe(true);
         if (!parsed.ok) return;
-        // A version 1 file opens as version 2 in memory and saves back as version 1 (Req 3.7).
-        expect(parsed.doc.schemaVersion).toBe(2);
+        // A version 1 file opens as the current version (3) in memory and saves back as version 1 (Req 3.7).
+        expect(parsed.doc.schemaVersion).toBe(3);
         expect(serialize(parsed.doc)).toBe(serialize(doc));
       }),
       RUNS,

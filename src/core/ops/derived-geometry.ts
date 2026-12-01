@@ -6,6 +6,7 @@
 import type { BoardDocument, Element, ElementId } from '../model/types';
 import { ComponentCycleError, ComponentDepthError, syncPass } from '../components/sync';
 import { runLayoutPass } from '../layout/run-layout-pass';
+import { stylePass } from '../styles/styles';
 import type { Patch } from './patches';
 
 /** Hard cap on combined pass iterations (Req 18.6). */
@@ -46,12 +47,14 @@ const layoutPass: DerivedPassFn = (doc) => {
   }
 };
 
-/** Passes run in order within each iteration: Sync_Pass, then Layout_Pass. */
-export const DEFAULT_PASSES: readonly DerivedPassFn[] = [syncPass, layoutPass];
+/** Passes run in order within each iteration: Style_Pass (styles and token bindings), Sync_Pass, then Layout_Pass. */
+export const DEFAULT_PASSES: readonly DerivedPassFn[] = [stylePass, syncPass, layoutPass];
 
-/** Cheap check so documents without instances or layout frames skip the pass entirely. */
+/** Cheap check so documents without instances, layout frames, styles or bindings skip the pass entirely. */
 export function needsDerivedPass(doc: BoardDocument): boolean {
-  return doc.elements.some((e) => e.type === 'frame' && (e.instanceOf !== undefined || e.layout !== undefined));
+  return doc.elements.some(
+    (e) => (e.type === 'frame' && (e.instanceOf !== undefined || e.layout !== undefined)) || e.styleRefs !== undefined || e.bindings !== undefined,
+  );
 }
 
 type Rec = Record<string, unknown>;

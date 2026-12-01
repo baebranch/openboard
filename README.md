@@ -6,7 +6,7 @@ An infinite-canvas whiteboard that opens `*.openboard` files as a custom editor 
 
 - Shapes (rectangle, ellipse, diamond), lines, arrows with connectors, freehand ink, rich text, images, frames and sticky notes.
 - Undo/redo, grouping, alignment, z-order, snapping, grid and minimap.
-- Mockup design: per-corner radius, text weight, color and wrapping, image fills, frame clipping, design tokens, reusable components with instances and overrides, auto layout, and icons (see [Mockup design](#mockup-design)).
+- Mockup design: shadows, gradients, blur, rich typography with bundled fonts, design tokens and named styles, reusable components with instances and overrides, auto layout with wrap and grids, ready-made UI components, device frames and icons (see [Mockup design](#mockup-design)).
 - Auto layout for flow diagrams, Mermaid flowchart import, and a reusable component library.
 - Export to PNG, SVG, JPEG, WebP and PDF (PNG can embed the board so it can be re-imported).
 - Agent tools: every board operation is available to language models and other extensions.
@@ -17,6 +17,7 @@ An infinite-canvas whiteboard that opens `*.openboard` files as a custom editor 
 - Create a board with **OpenBoard: New Board** (or right-click a folder in the Explorer), or just create a file ending in `.openboard`.
 - Opening a `.openboard` file shows the whiteboard. **OpenBoard: Open as Text** shows the raw JSON.
 - Commands: New Board, Export Board, Zoom to Fit, Toggle Grid, Toggle Minimap, Open as Text, Copy MCP Server Config.
+- Hovering an element shows a thin blue box; selecting it shows the thicker box with resize corners. To draw a connector, hold Alt (Option on macOS) to show the connection points on the element sides and drag from one, or pin them on with **Show connection points** in the tool palette.
 
 ## Mockup design
 
@@ -24,21 +25,33 @@ Boards can describe app and web screens as well as whiteboards. Everything below
 
 - **Styling.** Per-corner radius, text weight and text color, text wrapping inside the box, image fills (`cover`, `contain`, `stretch`) and frame clipping.
 - **Design tokens.** Named colors and fonts that elements reference, so one change restyles a board. Token values must be literals. Color tokens can have light and dark values, with a light, dark or auto preview mode.
-- **Components.** **Create Component** turns a Frame into a master. Instances follow the master, can override text and colors locally, and can be reset (**Reset Overrides**), unlinked (**Detach Instance**) or traced back (**Go to master**). **Remove Component** unlinks a master. Library components create real masters, and the library includes a UI kit and phone, tablet and browser device frames.
+- **Components.** **Create Component** turns a Frame into a master. Instances follow the master, can override text and colors locally, and can be reset (**Reset Overrides**), unlinked (**Detach Instance**) or traced back (**Go to master**). **Remove Component** unlinks a master. Library components create real masters, and the library includes a UI kit and phone, iPhone SE, Android phone, tablet, iPad Pro, browser and desktop device frames.
 - **Auto layout.** A Frame can arrange its children in a row or column with gap, padding and alignment. Children are `fixed`, `hug` their content or `fill` the space, Frames can nest, and resizing a Frame reflows its content. **Move into Frame** and **Move out of Frame** change a child's parent.
 - **Icons.** The `icon` element draws a named glyph, recolored with the stroke color and sized freely. Use the icon picker in the tool palette or `icon.search` from an agent.
-- **Agents.** All of this is available through `openboard_call` and `ob.call`: `token.*`, `component.*`, `component.instance.*`, `component.instance.override.*` and `icon.search`, plus the new fields on `element.create` and `element.update`. See the `actions` skill topic and [docs/action-coverage.md](docs/action-coverage.md).
+- **Effects and typography.** Drop and inner shadows, gradients, per-side borders, blend modes, layer and background blur, letter spacing, line height, text case, max lines and bundled fonts (Inter, Roboto, Open Sans, Poppins).
+- **Design system.** Named text, effect and color styles linked by elements, number tokens bound to radius, size and opacity, and token colors in shadows and gradients. Auto layout also wraps, lays out grids, aligns single children (`alignSelf`) and respects min and max sizes; children of plain frames can follow resizes through `constraints`.
+- **Agents.** All of this is available through `openboard_call` and `ob.call`: `token.*`, `style.*`, `component.*`, `component.instance.*`, `component.instance.override.*`, `font.*`, `icon.search`, `ui.create` (tokenized buttons, inputs, cards, navbars, modals, tables and more), `board.preview` with change diffs and `board.lint` design checks, plus the new fields on `element.create` and `element.update`. See the `design` and `actions` skill topics and [docs/action-coverage.md](docs/action-coverage.md).
 - **Export.** SVG, PNG, JPEG, WebP and PDF render all of it through the same renderer as the canvas.
 
 ### Icon set license
 
 The embedded icons are 167 icons from [Lucide](https://lucide.dev), taken from `lucide-static`, under the ISC license. Some are derived from Feather (MIT). The icon names are listed in [docs/icon-list.md](docs/icon-list.md) and the license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). An icon whose name is not in the set is kept in the file unchanged.
 
-### Schema version 2
+### Bundled fonts license
 
-A board is saved as `schemaVersion` 2 only when it uses a version 2 feature: tokens, token references, components, instances, overrides, `layout`, `sizing`, `ignoreLayout` or `icon` elements. Other boards keep saving as version 1, and version 1 files open without a prompt or an unsaved-changes mark.
+Inter, Roboto, Open Sans and Poppins are bundled from the `@fontsource` packages under the SIL Open Font License 1.1; the license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-**Older builds open version 2 boards read-only.** A build that predates mockup design shows a "created by a newer version" message, rejects saves and leaves the file untouched, so it can never break component links or layout. Update the extension to edit such boards. Version 1 boards saved by an older build keep the corner, text and image fields unchanged.
+### Schema versions
+
+A board is saved with the lowest `schemaVersion` that can represent it:
+
+- **Version 1**: no mockup features.
+- **Version 2**: tokens, token references, components, instances, overrides, `layout`, `sizing`, `ignoreLayout` or `icon` elements.
+- **Version 3**: visual effects, typography fields, run colors and weights, registered fonts, named styles, `styleRefs`, `bindings`, `alignSelf`, size limits, `constraints`, or layout `wrap`, `rowGap`, grid `mode` and `columns`.
+
+Older files open without a prompt or an unsaved-changes mark.
+
+**Older builds open newer boards read-only.** A build that predates a schema version shows a "created by a newer version" message, rejects saves and leaves the file untouched, so it can never break component links, layout or styles. Update the extension to edit such boards.
 
 ## Settings
 
@@ -49,6 +62,7 @@ A board is saved as `schemaVersion` 2 only when it uses a version 2 feature: tok
 | `openboard.gridSpacing` | `20` | Grid spacing in board units (4 to 200). |
 | `openboard.defaultFontFamily` | `""` | Font for new text; empty uses the editor font. |
 | `openboard.autoLayoutDirection` | `horizontal` | Default direction for auto layout. |
+| `openboard.showConnectionPoints` | `false` | Always show the connector drag points on element sides. When off, hold Alt (Option) to show them; the tool palette toggle overrides this per window. |
 | `openboard.mcp.enabled` | `true` | Open this window's local MCP channel. |
 
 ## Agent tools
@@ -58,12 +72,12 @@ OpenBoard gives agents a small, fixed surface of **five tools**, the same in VS 
 | Tool | Purpose |
 | --- | --- |
 | `openboard_workspaces` | List running OpenBoard windows (`workspaceId`, `workspaceName`, `folders`, `ide`). In VS Code: this window plus its open boards. |
-| `openboard_read_skill` | Built-in documentation. No `topic` returns the index; topics: `overview`, `elements`, `editing`, `flowcharts`, `export`, `library`, `code-mode`, `actions`. |
+| `openboard_read_skill` | Built-in documentation. No `topic` returns the index; topics: `overview`, `elements`, `editing`, `flowcharts`, `export`, `library`, `design`, `code-mode`, `actions`. |
 | `openboard_execute` | Run JavaScript in a sandbox with a global `ob` API (code mode, below). Best for multi-step edits. |
 | `openboard_call` | Run one action (`element.create`, `connect`, `layout`, `export`, ...) with a JSON `input`. For agents that do not write code. |
 | `openboard_save` | Save a board (the active one by default) and return the saved path. |
 
-The descriptions and schemas of the five tools total under 4 KB, so they cost an agent little context; the details live in the skill. Behind them sits the same internal registry of 25 actions as before (`element.{create,update,query,delete,arrange}`, `connect`, `layout`, `import`, `export`, `board.{preview,list,open,create,save,close,summary}`, `schema`, `selection`, `viewport`, `undo`, `redo`, `library.{save,list,insert}`, `batch`); the exported API and `openboard.invokeTool` still use the dotted registry names (`openboard.element.create`). `openboard_call` only needs the short form (`element.create`), and its input schemas are in the `actions` skill topic, which is generated from the registry at build time so it cannot drift. A validation error from `openboard_call` returns the schema issues plus a hint to read that topic.
+The descriptions and schemas of the five tools total under 4 KB, so they cost an agent little context; the details live in the skill. Behind them sits one internal registry of 50 actions (`element.{create,update,query,delete,arrange}`, `connect`, `layout`, `import`, `export`, `board.{preview,lint,list,open,create,save,close,summary}`, `schema`, `selection`, `viewport`, `undo`, `redo`, `library.{save,list,insert}`, `token.*`, `style.*`, `font.*`, `component.*`, `icon.search`, `ui.create`, `batch`); the exported API and `openboard.invokeTool` still use the dotted registry names (`openboard.element.create`). `openboard_call` only needs the short form (`element.create`), and its input schemas are in the `actions` skill topic, which is generated from the registry at build time so it cannot drift. A validation error from `openboard_call` returns the schema issues plus a hint to read that topic.
 
 In VS Code, `openboard_execute` always asks for confirmation (it shows the start of the script) and `openboard_call` asks for destructive actions (delete, close, undo, redo, cut). MCP calls show no extra dialog; your agent's own confirmations apply.
 

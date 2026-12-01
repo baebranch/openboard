@@ -53,9 +53,9 @@ describe('schema-version selection and serializer output', () => {
       for (const spec of MOCKUP_FIELD_SPECS.filter((s) => s.name !== 'name')) expect(keys.has(spec.name)).toBe(false);
     });
 
-    it('writes version 1 even though the parser migrated the in-memory doc to version 2', () => {
+    it('writes version 1 even though the parser migrated the in-memory doc to the current version', () => {
       const doc = open(name);
-      expect(doc.schemaVersion).toBe(2);
+      expect(doc.schemaVersion).toBe(3);
       expect((JSON.parse(serialize(doc)) as { schemaVersion: number }).schemaVersion).toBe(1);
     });
 

@@ -32,6 +32,7 @@ const settings: Settings = {
   gridSpacing: 20,
   defaultFontFamily: 'sans-serif',
   autoLayoutDirection: 'horizontal',
+  showConnectionPoints: false,
 };
 
 function memFs(size: number, content = ''): LoaderFs<string> & { reads: number } {

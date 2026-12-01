@@ -9,7 +9,9 @@ import { emitFocusBounds } from '../canvas/viewportBus';
 import { setSelection, useUiState } from '../uiState';
 import type { ComponentOp } from './component-model';
 import type { UpdateOp } from './model';
-import { PropertiesPanelView } from './PropertiesPanelView';
+import { FontEnvContext, PropertiesPanelView } from './PropertiesPanelView';
+import { fontFormat, MAX_FONT_BYTES } from '../../core/text/font-file';
+import { t } from '../i18n/t';
 
 /** Properties_Panel bound to the webview store and selection (Req 6.6-6.9). */
 export function PropertiesPanel({ store = defaultStore }: { store?: WebviewStore }) {
@@ -45,17 +47,43 @@ export function PropertiesPanel({ store = defaultStore }: { store?: WebviewStore
     setSelection([id]);
     emitFocusBounds({ x: master.x, y: master.y, width: master.width, height: master.height });
   };
+  const fontEnv = useMemo(() => ({ registered: doc?.fonts ?? [], onFontFile: readOnly ? undefined : registerFontFile }), [doc?.fonts, readOnly]);
   return (
-    <PropertiesPanelView
-      elements={elements}
-      readOnly={readOnly}
-      onUpdate={onUpdate}
-      onImageFill={onImageFill}
-      tokens={doc?.tokens}
-      allElements={doc?.elements}
-      onComponentOp={onComponentOp}
-      onOp={onComponentOp}
-      onGoToMaster={onGoToMaster}
-    />
+    <FontEnvContext.Provider value={fontEnv}>
+      <PropertiesPanelView
+        elements={elements}
+        readOnly={readOnly}
+        onUpdate={onUpdate}
+        onImageFill={onImageFill}
+        tokens={doc?.tokens}
+        allElements={doc?.elements}
+        onComponentOp={onComponentOp}
+        onOp={onComponentOp}
+        onGoToMaster={onGoToMaster}
+      />
+    </FontEnvContext.Provider>
   );
+}
+
+/**
+ * Sends a font file to `openboard.font.register` (one undo step). The host reads the family, weight and
+ * metrics; the family then appears at the top of the font list. Obvious problems are reported here.
+ */
+export async function registerFontFile(file: File): Promise<string | undefined> {
+  if (file.size > MAX_FONT_BYTES) return t('Font files are limited to 10 MB.');
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    return t('The font file could not be read.');
+  }
+  if (!fontFormat(bytes)) return t('Not a font file: choose a .ttf, .otf, .woff or .woff2 file.');
+  dispatchOp('openboard.font.register', { data: bytesToBase64(bytes) });
+  return undefined;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }

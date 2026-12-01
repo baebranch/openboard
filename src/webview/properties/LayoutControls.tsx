@@ -14,6 +14,8 @@ import {
   buildLayoutFieldCommit,
   buildSizingCommit,
   buildIgnoreLayoutOp,
+  buildLayoutExtraCommit,
+  layoutExtraValue,
   enumValues,
   ignoreLayoutLabel,
   ignoreLayoutState,
@@ -187,9 +189,116 @@ export function LayoutSection({
           {LAYOUT_PATHS.map((p) => (
             <LayoutField key={p} path={p} frames={frames} readOnly={readOnly} onOp={onOp} tokens={tokens} />
           ))}
+          <LayoutExtras frames={frames} readOnly={readOnly} onOp={onOp} tokens={tokens} />
         </div>
       ) : null}
     </fieldset>
+  );
+}
+
+/** A text input for an optional layout key (`columns`, `rowGap`); empty text clears it. */
+function LayoutExtraInput({
+  name,
+  label,
+  frames,
+  readOnly,
+  onOp,
+  tokens,
+  onError,
+}: CommonProps & { name: 'columns' | 'rowGap'; label: string; frames: readonly FrameElement[]; tokens?: TokenCollection; onError(e?: string): void }) {
+  const id = useId();
+  const shared = layoutExtraValue(frames, name);
+  const [draft, setDraft] = useState(shared ?? '');
+  useEffect(() => setDraft(shared ?? ''), [shared]);
+  const commit = (text: string): void => {
+    if (text === (shared ?? '')) return;
+    const r = buildLayoutExtraCommit(frames, name, text, tokens);
+    if (r.ok) {
+      onError(undefined);
+      onOp(r.op);
+    } else {
+      onError(r.error);
+      setDraft(shared ?? '');
+    }
+  };
+  return (
+    <div className="ob-prop ob-prop-compact" data-layout-field={name}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        disabled={readOnly}
+        value={draft}
+        placeholder={shared === undefined ? MIXED_LABEL : undefined}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit((e.target as HTMLInputElement).value);
+          else if (e.key === 'Escape') setDraft(shared ?? '');
+        }}
+      />
+    </div>
+  );
+}
+
+/** Wrap, grid mode, column count and row gap of the selected Layout_Frames. */
+function LayoutExtras({ frames, readOnly, onOp, tokens }: CommonProps & { frames: readonly FrameElement[]; tokens?: TokenCollection }) {
+  const wrapId = useId();
+  const modeId = useId();
+  const errId = `${modeId}-err`;
+  const [error, setError] = useState<string | undefined>();
+  useEffect(() => setError(undefined), [frames]);
+  const mode = layoutExtraValue(frames, 'mode');
+  const wrap = layoutExtraValue(frames, 'wrap');
+  const apply = (key: 'mode' | 'wrap', value: string): void => {
+    const r = buildLayoutExtraCommit(frames, key, value, tokens);
+    if (r.ok) {
+      setError(undefined);
+      onOp(r.op);
+    } else setError(r.error);
+  };
+  return (
+    <>
+      <div className="ob-prop" data-layout-field="mode">
+        <label htmlFor={modeId}>{t('Layout mode')}</label>
+        <Select
+          id={modeId}
+          disabled={readOnly}
+          value={mode ?? ''}
+          mixed={mode === undefined}
+          mixedLabel={MIXED_LABEL}
+          options={[
+            { value: 'stack', label: t('Stack') },
+            { value: 'grid', label: t('Grid') },
+          ]}
+          onChange={(v) => apply('mode', v)}
+        />
+      </div>
+      {mode === 'grid' ? (
+        <LayoutExtraInput name="columns" label={t('Columns')} frames={frames} readOnly={readOnly} onOp={onOp} tokens={tokens} onError={setError} />
+      ) : (
+        <div className="ob-prop" data-layout-field="wrap">
+          <label htmlFor={wrapId}>{t('Wrap')}</label>
+          <input
+            id={wrapId}
+            type="checkbox"
+            disabled={readOnly}
+            checked={wrap === 'true'}
+            ref={(el) => {
+              if (el) el.indeterminate = wrap === undefined;
+            }}
+            onChange={(e) => apply('wrap', String(e.target.checked))}
+          />
+        </div>
+      )}
+      <LayoutExtraInput name="rowGap" label={t('Row gap')} frames={frames} readOnly={readOnly} onOp={onOp} tokens={tokens} onError={setError} />
+      {error ? (
+        <span id={errId} role="alert" className="ob-prop-error">
+          {error}
+        </span>
+      ) : null}
+    </>
   );
 }
 

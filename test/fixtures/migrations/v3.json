@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 3,
+  "meta": { "id": "4f7a1c2e-8b3d-4e5f-9a6b-2c1d0e9f8a7b" },
+  "viewport": { "x": 0, "y": 0, "zoom": 1 },
+  "elements": [
+    {
+      "id": "card",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "width": 240,
+      "height": 120,
+      "rotation": 0,
+      "style": {
+        "fill": "#ffffff",
+        "stroke": "#e5e7eb",
+        "strokeWidth": 1,
+        "strokeStyle": "solid",
+        "opacity": 100,
+        "cornerRadius": 12,
+        "strokeAlign": "inside",
+        "shadows": [{ "type": "drop", "x": 0, "y": 4, "blur": 12, "spread": 0, "color": "#000000", "opacity": 20 }],
+        "fillGradient": { "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#ffffff" }, { "offset": 1, "color": "#f3f4f6" }] },
+        "blendMode": "normal"
+      }
+    }
+  ],
+  "assets": [],
+  "library": []
+}

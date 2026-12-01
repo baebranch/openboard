@@ -8,6 +8,7 @@ import { routeEdgeElement, type EdgeRoute } from '../flow/routing';
 import { pressureWidth } from '../freehand';
 import { ICON_PATHS, PLACEHOLDER_ICON_PATH, isKnownIcon } from '../icons';
 import { fitImage } from '../image/fit';
+import { BLEND_MODES } from '../model/effects';
 import { center } from '../model/geometry';
 import type {
   ArrowHead,
@@ -18,17 +19,30 @@ import type {
   Element,
   FlowNodeElement,
   FreehandElement,
+  Gradient,
   ImageElement,
   Point,
-  TextAlign,
-  TextRun,
+  RegisteredFont,
+  Shadow,
 } from '../model/types';
-import { measure } from '../text/measure';
+import { cssFontStack, matchWeight, type FontFaceData } from '../text/fonts';
+import { runWeight, textLayoutFor, type TextSpec } from '../text/layout';
 import { resolveMode, resolveTokens, resolveTokenValue } from '../tokens/resolve';
 import type { ResolvedTokens, TokenMode } from '../tokens/types';
 import { isTokenReference } from '../tokens/validate';
 import { builtinPalette, contrastRatio, parseColor, pickContrastColor, resolveElementColor, type ThemePalette } from '../theme';
 import { backdropCandidates } from './backdrop';
+import {
+  angularFillLayer,
+  blurFilterDef,
+  expand,
+  gradientColorAt,
+  gradientDef,
+  intersects,
+  rotatedBounds,
+  shadowExtent,
+  shadowFilterDef,
+} from './effects';
 import { contentBounds, selectScope, type ExportBackground, type ExportError, type ExportResult, type ExportScope } from './scope';
 
 export interface RenderSvgOptions {
@@ -44,6 +58,12 @@ export interface RenderSvgOptions {
   tokenMode?: 'light' | 'dark' | 'active';
   /** Output region in board coordinates; content outside it is cut off. Default: the content bounds. */
   crop?: Bounds;
+  /**
+   * Font files available for embedding (the bundled web fonts, supplied by the host or webview, which
+   * ship them). Faces of families the output uses are embedded as `@font-face` data URLs, together with
+   * fonts registered with the board, so the SVG (and PNG/PDF rasterized from it) renders the same anywhere.
+   */
+  fontFaces?: readonly FontFaceData[];
 }
 
 export interface SvgOutput {
@@ -81,6 +101,19 @@ interface Ctx {
   clipDefs: Map<string, string>;
   /** Resolved design tokens; absent when the document has none. */
   tokens?: ResolvedTokens;
+  /** Position of each element in `order`, for finding what is beneath an element. */
+  orderIndex: Map<string, number>;
+  /**
+   * Set when whole-scene rendering is available (exports): background blur re-renders the elements beneath.
+   * Absent for the per-element canvas fragments, where the canvas blurs with CSS `backdrop-filter`.
+   */
+  backdrop?: { background?: string; scope: ReadonlySet<string> };
+  /** True while rendering the copy of the scene used as a blurred backdrop (no nested backdrops). */
+  inBackdrop?: boolean;
+  /** Fonts registered with the board (their stored metrics drive text layout). */
+  fonts: readonly RegisteredFont[];
+  /** Families (lower case) and weights the rendered text uses, for font embedding. */
+  usedFonts: Map<string, { family: string; weights: Set<number> }>;
 }
 
 const DEFAULT_FONT_FAMILY = 'sans-serif';
@@ -111,6 +144,12 @@ function fillOf(el: Element, ctx: Ctx): string {
 /** Opaque fill an element paints, or undefined when it paints none (or a translucent / unparseable one). */
 function opaqueFillOf(el: Element, ctx: Ctx): string | undefined {
   if (el.type === 'text' || el.type === 'image' || el.type === 'edge') return undefined;
+  const g = el.style.fillGradient;
+  if (g && hasSurface(el)) {
+    // Text on a gradient is judged against the gradient's middle color.
+    const mid = gradientColorAt(g, 0.5);
+    return mid.alpha >= 1 ? mid.hex : undefined;
+  }
   const f = fillOf(el, ctx);
   if (f === 'none') return undefined;
   const parsed = parseColor(f);
@@ -159,15 +198,25 @@ function textColorOf(el: Element, raw: string, ctx: Ctx, includeSelf: boolean): 
 
 function dashOf(el: Element): string {
   const w = Math.max(el.style.strokeWidth, 1);
+  const custom = el.style.strokeDash;
+  if (custom) return custom[0] + custom[1] > 0 ? ` stroke-dasharray="${num(custom[0])} ${num(custom[1])}"` : '';
   if (el.style.strokeStyle === 'dashed') return ` stroke-dasharray="${num(w * 4)} ${num(w * 3)}"`;
   if (el.style.strokeStyle === 'dotted') return ` stroke-dasharray="${num(w)} ${num(w * 2)}" stroke-linecap="round"`;
   return '';
 }
 
+/** Stroke attributes for a stroke of width `w`: the stroke gradient when set, else the stroke color, plus dashes. */
+function strokeCore(el: Element, ctx: Ctx, w: number): string {
+  const paint = strokePaintOf(el, ctx);
+  const alpha = paint.alpha < 1 ? ` stroke-opacity="${num(paint.alpha)}"` : '';
+  return ` stroke="${escapeXml(paint.value)}"${alpha} stroke-width="${num(w)}"${dashOf(el)}`;
+}
+
 function strokeAttrs(el: Element, ctx: Ctx): string {
   const w = el.style.strokeWidth;
-  if (w <= 0) return ' stroke="none"';
-  return ` stroke="${escapeXml(colorOf(el.style.stroke, ctx))}" stroke-width="${num(w)}"${dashOf(el)}`;
+  // Aligned and per-side strokes are drawn as their own layer (see `surface`).
+  if (w <= 0 || usesStrokeLayer(el)) return ' stroke="none"';
+  return strokeCore(el, ctx, w);
 }
 
 function wrap(el: Element, inner: string): string {
@@ -178,99 +227,242 @@ function wrap(el: Element, inner: string): string {
   }
   const op = Math.min(100, Math.max(0, el.style.opacity));
   if (op < 100) attrs.push(`opacity="${num(op / 100)}"`);
+  // With a layer blur the blend mode moves to the blur group (renderElement), which isolates its content.
+  const blend = blendOf(el);
+  if (blend && !(el.style.layerBlur && el.style.layerBlur > 0)) attrs.push(`style="mix-blend-mode:${blend}"`);
   return `<g ${attrs.join(' ')}>${inner}</g>`;
 }
 
-function textLines(runs: readonly TextRun[]): TextRun[][] {
-  const lines: TextRun[][] = [[]];
-  for (const run of runs) {
-    const parts = run.text.split(/\r\n|\r|\n/);
-    parts.forEach((part, i) => {
-      if (i > 0) lines.push([]);
-      if (part !== '') lines[lines.length - 1]!.push({ ...run, text: part });
-    });
-  }
-  return lines;
+function blendOf(el: Element): string | undefined {
+  const blend = el.style.blendMode;
+  return blend && blend !== 'normal' && BLEND_MODES.includes(blend) ? blend : undefined;
 }
 
-/** Re-slice one explicit-newline paragraph of runs at the measurer's break offsets, preserving run styling. */
-function wrapParagraph(
-  para: readonly TextRun[],
-  t: { fontFamily: string; fontSize: number; fontWeight?: number },
-  width: number,
-): TextRun[][] {
-  const chars: { ch: string; run: TextRun }[] = [];
-  for (const run of para) for (const ch of Array.from(run.text)) chars.push({ ch, run });
-  const text = chars.map((c) => c.ch).join('');
-  const out = measure({ text, fontFamily: t.fontFamily, fontSize: t.fontSize, fontWeight: t.fontWeight, availableWidth: width });
-  if (!out.ok) return [[...para]];
-  const lines: TextRun[][] = [];
-  let p = 0;
-  for (const line of out.value.lines) {
-    const pieces: { ch: string; run: TextRun }[] = [];
-    for (const lc of Array.from(line)) {
-      while (p < chars.length && /\s/.test(chars[p]!.ch) && lc !== ' ') p++;
-      if (p >= chars.length) break;
-      const src = chars[p]!;
-      pieces.push({ ch: lc, run: src.run });
-      if (lc === ' ') {
-        while (p < chars.length && /\s/.test(chars[p]!.ch)) p++;
-      } else p++;
-    }
-    const runs: TextRun[] = [];
-    let last: TextRun | undefined;
-    for (const pc of pieces) {
-      if (last === pc.run) runs[runs.length - 1]!.text += pc.ch;
-      else {
-        runs.push({ ...pc.run, text: pc.ch });
-        last = pc.run;
-      }
-    }
-    lines.push(runs);
+/** Margin around the box that covers everything the element can paint (stroke, shadows) before blurring. */
+function paintMargin(el: Element): number {
+  const st = el.style;
+  return shadowExtent(st.shadows) + Math.max(0, st.strokeWidth) * 2 + (el.type === 'frame' ? 24 : 4);
+}
+
+/** Layer blur: the whole element group blurred, with room for the blur to spread. */
+function layerBlurred(el: Element, ctx: Ctx, inner: string): string {
+  const r = el.style?.layerBlur ?? 0;
+  if (!(r > 0)) return inner;
+  const id = `lblur-${escapeXml(el.id)}`;
+  const region = expand(rotatedBounds(boxOf(el), el.rotation), paintMargin(el) + r * 1.5 + 2);
+  ctx.clipDefs.set(`lblur:${el.id}`, blurFilterDef(id, r, region));
+  const blend = blendOf(el);
+  return `<g filter="url(#${id})"${blend ? ` style="mix-blend-mode:${blend}"` : ''}>${inner}</g>`;
+}
+
+/**
+ * Background blur for exports: the elements beneath this one (in z-order, overlapping its area) are
+ * rendered again, blurred and clipped to its outline, and painted under its fill. The copy is drawn in
+ * the element's own (rotated) coordinate space, so it is counter-rotated to line up with the scene.
+ */
+function backdropLayer(el: Element, ctx: Ctx): string {
+  const r = el.style.backgroundBlur ?? 0;
+  if (!(r > 0) || !ctx.backdrop || ctx.inBackdrop) return '';
+  const index = ctx.orderIndex.get(el.id);
+  if (index === undefined) return '';
+  const id = escapeXml(el.id);
+  const box = boxOf(el);
+  const m = r * 1.5 + 2;
+  const local = expand(box, m);
+  const area = expand(rotatedBounds(box, el.rotation), m);
+  const sub: Ctx = { ...ctx, inBackdrop: true };
+  const beneath = ctx.order
+    .slice(0, index)
+    .filter((e) => ctx.backdrop!.scope.has(e.id))
+    .filter((e) => e.type === 'edge' || intersects(expand(rotatedBounds(boxOf(e), e.rotation), paintMargin(e)), area))
+    .map((e) => renderElement(e, sub))
+    .join('')
+    // The copy is decoration: keep element ids unique in the document.
+    .replace(/ data-id="[^"]*"/g, '');
+  const bg = ctx.backdrop.background;
+  const bgRect = bg ? `<rect x="${num(local.x)}" y="${num(local.y)}" width="${num(local.width)}" height="${num(local.height)}" fill="${escapeXml(bg)}"/>` : '';
+  if (!beneath && !bgRect) return '';
+  ctx.clipDefs.set(`bblur:${el.id}`, blurFilterDef(`bblur-${id}`, r, local));
+  const c = center(el);
+  const scene = el.rotation ? `<g transform="rotate(${num(-el.rotation)} ${num(c.x)} ${num(c.y)})">${beneath}</g>` : beneath;
+  return (
+    `<clipPath id="bbc-${id}">${outlineTag(el)}/></clipPath>` +
+    `<g clip-path="url(#bbc-${id})"><g filter="url(#bblur-${id})">${bgRect}${scene}</g></g>`
+  );
+}
+
+// --- visual effects: gradients, shadows, aligned and per-side strokes ----------------------------
+
+/** Closed shapes and containers that can carry shadows, gradients, stroke alignment and per-side borders. */
+const SURFACE_TYPES: ReadonlySet<string> = new Set(['rectangle', 'ellipse', 'diamond', 'frame', 'sticky', 'flowNode']);
+/** Flow-node presets whose drawn shape matches `outlineTag`, so layers line up exactly. */
+const LAYERED_PRESETS: ReadonlySet<string> = new Set(['startEnd', 'process', 'decision', 'inputOutput']);
+
+function hasSurface(el: Element): boolean {
+  return SURFACE_TYPES.has(el.type) && (el.type !== 'flowNode' || LAYERED_PRESETS.has(el.preset));
+}
+
+/** Rectangles with a rectangular outline: the only shapes that take per-side borders. */
+function isRectLike(el: Element): boolean {
+  return el.type === 'rectangle' || el.type === 'frame' || el.type === 'sticky' || (el.type === 'flowNode' && (el.preset === 'startEnd' || el.preset === 'process'));
+}
+
+function usesStrokeLayer(el: Element): boolean {
+  if (!hasSurface(el)) return false;
+  const st = el.style;
+  return (st.borderWidths !== undefined && isRectLike(el)) || st.strokeAlign === 'inside' || st.strokeAlign === 'outside';
+}
+
+const boxOf = (el: Element): Bounds => ({ x: el.x, y: el.y, width: el.width, height: el.height });
+
+/** Fill paint value: a gradient reference for linear and radial fill gradients, else the plain fill color. */
+function fillPaintOf(el: Element, ctx: Ctx): string {
+  const g = el.style.fillGradient;
+  if (g && g.type !== 'angular' && hasSurface(el)) {
+    const id = `grad-${escapeXml(el.id)}-f`;
+    ctx.clipDefs.set(`grad:${el.id}:f`, gradientDef(g, id, boxOf(el))!);
+    return `url(#${id})`;
   }
-  return lines.length ? lines : [[]];
+  return fillOf(el, ctx);
+}
+
+/** Stroke paint: a gradient reference, the first stop for an angular gradient, or the stroke color. */
+function strokePaintOf(el: Element, ctx: Ctx): { value: string; alpha: number } {
+  const g = el.style.strokeGradient;
+  if (g && (hasSurface(el) || el.type === 'line' || el.type === 'arrow')) {
+    if (g.type !== 'angular') {
+      const id = `grad-${escapeXml(el.id)}-s`;
+      ctx.clipDefs.set(`grad:${el.id}:s`, gradientDef(g, id, boxOf(el))!);
+      return { value: `url(#${id})`, alpha: 1 };
+    }
+    const p = gradientColorAt(g, 0);
+    return { value: p.hex, alpha: p.alpha };
+  }
+  return { value: colorOf(el.style.stroke, ctx), alpha: 1 };
+}
+
+/** Outline radii (TL, TR, BR, BL) the shape is drawn with, each capped at half the shorter side. */
+function radiiOf(el: Element): [number, number, number, number] {
+  const st = el.style;
+  const r = el.type === 'flowNode' ? st.cornerRadius || getFlowNodePreset(el.preset).cornerRadius : st.cornerRadius;
+  const cap = Math.min(el.width, el.height) / 2;
+  const base = st.cornerRadii ?? [r, r, r, r];
+  const f = (v: number): number => Math.max(0, Math.min(v, cap));
+  return [f(base[0]), f(base[1]), f(base[2]), f(base[3])];
+}
+
+/** Per-side border: the outline minus the outline inset by each side's width, filled with the stroke paint. */
+function borderRing(el: Element, ctx: Ctx): string {
+  const [t, r, b, l] = el.style.borderWidths!;
+  if (t + r + b + l <= 0) return '';
+  const [tl, tr, br, bl] = radiiOf(el);
+  const outer = cornerD(el, [tl, tr, br, bl]);
+  const inner: Bounds = { x: el.x + l, y: el.y + t, width: el.width - l - r, height: el.height - t - b };
+  const hole =
+    inner.width > 0 && inner.height > 0
+      ? ` ${cornerD(inner, [Math.max(0, tl - Math.max(t, l)), Math.max(0, tr - Math.max(t, r)), Math.max(0, br - Math.max(b, r)), Math.max(0, bl - Math.max(b, l))])}`
+      : '';
+  const paint = strokePaintOf(el, ctx);
+  return `<path d="${outer}${hole}" fill-rule="evenodd" fill="${escapeXml(paint.value)}"${paint.alpha < 1 ? ` fill-opacity="${num(paint.alpha)}"` : ''}/>`;
+}
+
+/** Inside or outside stroke: a double-width stroke clipped to (inside) or masked outside (outside) the outline. */
+function alignedStroke(el: Element, ctx: Ctx): string {
+  const w = el.style.strokeWidth;
+  if (w <= 0) return '';
+  const id = escapeXml(el.id);
+  const outline = outlineTag(el);
+  const stroke = `${outline} fill="none"${strokeCore(el, ctx, w * 2)}/>`;
+  if (el.style.strokeAlign === 'inside') {
+    return `<clipPath id="sa-${id}">${outline}/></clipPath><g clip-path="url(#sa-${id})">${stroke}</g>`;
+  }
+  const m = w + 2;
+  const area = `x="${num(el.x - m)}" y="${num(el.y - m)}" width="${num(el.width + 2 * m)}" height="${num(el.height + 2 * m)}"`;
+  return (
+    `<mask id="sa-${id}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/>${outline} fill="#000"/></mask>` +
+    `<g mask="url(#sa-${id})">${stroke}</g>`
+  );
+}
+
+/**
+ * Wraps a shape's base drawing (fill, base stroke, image fill) with its effect layers, bottom to top:
+ * drop shadows, base, angular fill gradient, inner shadows, aligned or per-side stroke.
+ * Returns `base` untouched when the element uses none of them.
+ */
+function surface(el: Element, ctx: Ctx, base: string): string {
+  if (!hasSurface(el)) return base;
+  const st = el.style;
+  const shadows = st.shadows ?? [];
+  const angular = st.fillGradient?.type === 'angular' ? st.fillGradient : undefined;
+  const glass = backdropLayer(el, ctx);
+  if (shadows.length === 0 && !angular && !usesStrokeLayer(el) && !glass) return base;
+  const id = escapeXml(el.id);
+  const box = boxOf(el);
+  const outline = outlineTag(el);
+  let under = '';
+  let inner = '';
+  shadows.forEach((sh, i) => {
+    const fid = `shd-${id}-${i}`;
+    ctx.clipDefs.set(`shadow:${el.id}:${i}`, shadowFilterDef(sh, fid, box));
+    const layer = `<g filter="url(#${fid})">${outline} fill="#000"/></g>`;
+    // The first drop shadow sits closest to the element, so later ones are painted first.
+    if (sh.type === 'drop') under = layer + under;
+    else inner += layer;
+  });
+  const fan = angular ? angularFillLayer(angular, `ang-${id}`, box, outline) : '';
+  let stroke = '';
+  if (usesStrokeLayer(el)) stroke = st.borderWidths !== undefined && isRectLike(el) ? borderRing(el, ctx) : alignedStroke(el, ctx);
+  return under + glass + base + fan + inner + stroke;
 }
 
 function renderText(
   box: Bounds,
-  t: {
-    runs: TextRun[];
-    fontFamily: string;
-    fontSize: number;
-    align: TextAlign;
-    fontWeight?: number;
-    textWrap?: 'none' | 'wrap';
-  },
+  t: TextSpec,
   color: string,
   vcenter: boolean,
   pad = 0,
   ctx?: Ctx,
+  /** Element id, for the gradient text definition. */
+  owner?: string,
 ): string {
   const fontFamily = fontOf(t.fontFamily, ctx);
-  let lines = textLines(t.runs);
-  if (t.textWrap === 'wrap') {
-    const w = box.width - 2 * pad;
-    lines = lines.flatMap((para) => wrapParagraph(para, { ...t, fontFamily }, w));
+  const layout = textLayoutFor(box, t, pad, fontFamily, ctx?.fonts);
+  const size = layout.fontSize;
+  if (ctx) {
+    const base = t.fontWeight ?? 400;
+    noteFonts(ctx, fontFamily, [base, ...t.runs.map((r) => (r.fontWeight !== undefined || r.bold ? runWeight(r, base) : base))]);
   }
-  const lh = t.fontSize * 1.2;
   const anchor = t.align === 'center' ? 'middle' : t.align === 'right' ? 'end' : 'start';
   const x = t.align === 'center' ? box.x + box.width / 2 : t.align === 'right' ? box.x + box.width - pad : box.x + pad;
-  const total = lh * lines.length;
-  const top = vcenter ? box.y + (box.height - total) / 2 : box.y + pad;
-  const out = lines.map((line, i) => {
-    const y = top + lh * i + t.fontSize;
-    const spans = line
+  const top = vcenter ? box.y + (box.height - layout.height) / 2 : box.y + pad;
+  const deco = t.textDecoration && t.textDecoration !== 'none' ? ` text-decoration="${t.textDecoration}"` : '';
+  const out = layout.lines.map((line) => {
+    const y = top + line.top + layout.baseline;
+    const spans = line.runs
       .map((r) => {
         const a: string[] = [];
-        if (r.bold) a.push(t.fontWeight === undefined ? 'font-weight="bold"' : `font-weight="${Math.max(700, t.fontWeight)}"`);
+        if (r.fontWeight !== undefined) a.push(`font-weight="${runWeight(r, t.fontWeight ?? 400)}"`);
+        else if (r.bold) a.push(t.fontWeight === undefined ? 'font-weight="bold"' : `font-weight="${Math.max(700, t.fontWeight)}"`);
         if (r.italic) a.push('font-style="italic"');
-        if (r.underline) a.push('text-decoration="underline"');
+        const lines = [r.underline ? 'underline' : '', r.strike ? 'line-through' : ''].filter((v) => v !== '');
+        if (lines.length > 0) a.push(`text-decoration="${lines.join(' ')}"`);
+        if (r.color !== undefined && ctx) a.push(`fill="${escapeXml(colorOf(r.color, ctx, 'text'))}"`);
         return `<tspan${a.length ? ' ' + a.join(' ') : ''}>${escapeXml(r.text)}</tspan>`;
       })
       .join('');
-    return `<text x="${num(x)}" y="${num(y)}" xml:space="preserve">${spans}</text>`;
+    return `<text x="${num(x)}" y="${num(y)}" xml:space="preserve"${deco}>${spans}</text>`;
   });
-  return `<g font-family="${escapeXml(fontFamily)}" font-size="${num(t.fontSize)}"${t.fontWeight === undefined ? '' : ` font-weight="${t.fontWeight}"`} fill="${escapeXml(color)}" text-anchor="${anchor}">${out.join('')}</g>`;
+  let fill = color;
+  if (t.textGradient && ctx && owner !== undefined) {
+    // Angular gradient text renders as a linear gradient along its angle (SVG text has no conic paint).
+    const g = t.textGradient.type === 'angular' ? { ...t.textGradient, type: 'linear' as const } : t.textGradient;
+    const id = `grad-${escapeXml(owner)}-t`;
+    const block: Bounds = { x: box.x + pad, y: top, width: Math.max(1, box.width - 2 * pad), height: Math.max(1, layout.height) };
+    ctx.clipDefs.set(`grad:${owner}:t`, gradientDef(g, id, block)!);
+    fill = `url(#${id})`;
+  }
+  const spacing = t.letterSpacing ? ` letter-spacing="${num(t.letterSpacing)}"` : '';
+  return `<g font-family="${escapeXml(cssFontStack(fontFamily))}" font-size="${num(size)}"${t.fontWeight === undefined ? '' : ` font-weight="${t.fontWeight}"`}${spacing} fill="${escapeXml(fill)}" text-anchor="${anchor}">${out.join('')}</g>`;
 }
 
 function rectPath(el: Element, r: number): string {
@@ -280,6 +472,11 @@ function rectPath(el: Element, r: number): string {
 
 /** Closed path with per-corner radii (TL, TR, BR, BL); 0 yields a square corner. Returns an unterminated `<path` tag like rectPath. */
 export function cornerPath(el: Bounds, radii: readonly [number, number, number, number]): string {
+  return `<path d="${cornerD(el, radii)}"`;
+}
+
+/** The `d` attribute of a rectangle with per-corner radii (TL, TR, BR, BL). */
+function cornerD(el: Bounds, radii: readonly [number, number, number, number]): string {
   const { x, y, width: w, height: h } = el;
   let r = radii.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
   // Scale down uniformly when adjacent radii would overlap along a side.
@@ -304,7 +501,7 @@ export function cornerPath(el: Bounds, radii: readonly [number, number, number, 
     ` L ${num(x)} ${num(y + tl)}` +
     (tl > 0 ? arc(tl, x + tl, y) : ` L ${num(x)} ${num(y)}`) +
     ' Z';
-  return `<path d="${d_}"`;
+  return d_;
 }
 
 /** Uses cornerPath when style.cornerRadii is present, otherwise the byte-stable rectPath. */
@@ -368,7 +565,7 @@ function imageFillLayer(el: Element, ctx: Ctx): string {
 
 function renderFlowNode(el: FlowNodeElement, ctx: Ctx): string {
   const info = getFlowNodePreset(el.preset);
-  const paint = `fill="${escapeXml(fillOf(el, ctx))}"${strokeAttrs(el, ctx)}`;
+  const paint = `fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}`;
   const { x, y, width: w, height: h } = el;
   let shape: string;
   switch (el.preset) {
@@ -402,7 +599,10 @@ function renderFlowNode(el: FlowNodeElement, ctx: Ctx): string {
     default:
       shape = `${shapePath(el, el.style.cornerRadius || info.cornerRadius)} ${paint}/>`;
   }
-  return shape + imageFillLayer(el, ctx) + renderText(el, el, textColorOf(el, el.textColor ?? el.style.stroke, ctx, true), true, 4, ctx);
+  return (
+    surface(el, ctx, shape + imageFillLayer(el, ctx)) +
+    renderText(el, el, textColorOf(el, el.textColor ?? el.style.stroke, ctx, true), true, 4, ctx, el.id)
+  );
 }
 
 function renderFreehand(el: FreehandElement, ctx: Ctx): string {
@@ -510,18 +710,30 @@ function renderElementBase(el: Element, ctx: Ctx): string {
     case 'rectangle':
       return wrap(
         el,
-        `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
+        surface(
+          el,
+          ctx,
+          `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
+        ),
       );
     case 'ellipse':
       return wrap(
         el,
-        `<ellipse cx="${num(el.x + el.width / 2)}" cy="${num(el.y + el.height / 2)}" rx="${num(el.width / 2)}" ry="${num(el.height / 2)}" fill="${escapeXml(fillOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` +
-          imageFillLayer(el, ctx),
+        surface(
+          el,
+          ctx,
+          `<ellipse cx="${num(el.x + el.width / 2)}" cy="${num(el.y + el.height / 2)}" rx="${num(el.width / 2)}" ry="${num(el.height / 2)}" fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` +
+            imageFillLayer(el, ctx),
+        ),
       );
     case 'diamond':
       return wrap(
         el,
-        `<polygon points="${diamondPoints(el)}" fill="${escapeXml(fillOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
+        surface(
+          el,
+          ctx,
+          `<polygon points="${diamondPoints(el)}" fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
+        ),
       );
     case 'line':
     case 'arrow': {
@@ -534,21 +746,26 @@ function renderElementBase(el: Element, ctx: Ctx): string {
     case 'freehand':
       return wrap(el, renderFreehand(el, ctx));
     case 'text':
-      return wrap(el, renderText(el, el, textColorOf(el, el.textColor ?? el.style.stroke, ctx, false), false, 0, ctx));
+      return wrap(el, renderText(el, el, textColorOf(el, el.textColor ?? el.style.stroke, ctx, false), false, 0, ctx, el.id));
     case 'sticky':
       return wrap(
         el,
-        `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` +
-          imageFillLayer(el, ctx) +
-          renderText(el, el, textColorOf(el, el.textColor ?? el.style.stroke, ctx, true), false, 8, ctx),
+        surface(
+          el,
+          ctx,
+          `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
+        ) + renderText(el, el, textColorOf(el, el.textColor ?? el.style.stroke, ctx, true), false, 8, ctx, el.id),
       );
     case 'image':
       return wrap(el, renderImage(el, ctx));
     case 'frame':
       return wrap(
         el,
-        `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` +
-          imageFillLayer(el, ctx) +
+        surface(
+          el,
+          ctx,
+          `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
+        ) +
           // Instances and their derived child Frames omit the name label: it repeats the master's
           // and clutters repeated components. The name stays in the Properties_Panel.
           (el.instanceOf !== undefined || el.id.includes('::')
@@ -625,9 +842,39 @@ function defineClip(frame: Element, ctx: Ctx): string {
   return id;
 }
 
+/** Effect color (shadow or gradient stop) to a literal hex: token references resolve against the active mode. */
+function effectColorOf(raw: string, ctx: Ctx): string {
+  return isTokenReference(raw) ? colorOf(raw, ctx) : raw;
+}
+
+function gradientWithColors(g: Gradient, ctx: Ctx): Gradient {
+  return g.stops.some((st) => isTokenReference(st.color))
+    ? { ...g, stops: g.stops.map((st) => ({ ...st, color: effectColorOf(st.color, ctx) })) }
+    : g;
+}
+
+/** Returns `el` with token-referenced shadow and gradient colors resolved (the same object when there are none). */
+function withEffectColors(el: Element, ctx: Ctx): Element {
+  const st = el.style as (Element['style'] & { shadows?: Shadow[]; fillGradient?: Gradient; strokeGradient?: Gradient }) | undefined;
+  if (!st) return el;
+  const tg = (el as { textGradient?: Gradient }).textGradient;
+  const hasRef =
+    (st.shadows?.some((sh) => isTokenReference(sh.color)) ?? false) ||
+    [st.fillGradient, st.strokeGradient, tg].some((g) => g?.stops.some((s) => isTokenReference(s.color)) ?? false);
+  if (!hasRef) return el;
+  const style = {
+    ...st,
+    ...(st.shadows ? { shadows: st.shadows.map((sh) => ({ ...sh, color: effectColorOf(sh.color, ctx) })) } : {}),
+    ...(st.fillGradient ? { fillGradient: gradientWithColors(st.fillGradient, ctx) } : {}),
+    ...(st.strokeGradient ? { strokeGradient: gradientWithColors(st.strokeGradient, ctx) } : {}),
+  };
+  return { ...el, style, ...(tg ? { textGradient: gradientWithColors(tg, ctx) } : {}) } as Element;
+}
+
 /** Renders an element wrapped in its nearest clipping ancestor's clip-path. Edges are never clipped. */
-function renderElement(el: Element, ctx: Ctx): string {
-  const inner = renderElementBase(el, ctx);
+function renderElement(raw: Element, ctx: Ctx): string {
+  const el = withEffectColors(raw, ctx);
+  const inner = layerBlurred(el, ctx, renderElementBase(el, ctx));
   if (el.type === 'edge') return inner;
   const anc = clipAncestor(el, ctx);
   if (!anc) return inner;
@@ -637,7 +884,7 @@ function renderElement(el: Element, ctx: Ctx): string {
 /** Renders a single element to an SVG fragment (the live canvas can use this per element). */
 export function renderElementToSvg(
   el: Element,
-  doc: Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings'>>,
+  doc: Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings' | 'fonts'>>,
   palette: ThemePalette = builtinPalette('light'),
 ): string {
   const ctx = makeCtx(doc, palette);
@@ -646,7 +893,7 @@ export function renderElementToSvg(
 }
 
 function makeCtx(
-  doc: Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings'>>,
+  doc: Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings' | 'fonts'>>,
   palette: ThemePalette,
   modeOverride?: TokenMode,
 ): Ctx {
@@ -656,8 +903,64 @@ function makeCtx(
     assets: new Map(doc.assets.map((a) => [a.id, a])),
     byId: new Map(doc.elements.map((e) => [e.id, e])),
     order: doc.elements,
+    orderIndex: new Map(doc.elements.map((e, i) => [e.id, i])),
     clipDefs: new Map(),
+    fonts: doc.fonts ?? [],
+    usedFonts: new Map(),
   };
+}
+
+/** Records the families and weights a text uses (each family of a written stack counts). */
+function noteFonts(ctx: Ctx, family: string, weights: Iterable<number>): void {
+  for (const raw of family.split(',')) {
+    const f = raw.trim().replace(/^["']|["']$/g, '');
+    if (f === '') continue;
+    const key = f.toLowerCase();
+    const entry = ctx.usedFonts.get(key) ?? { family: f, weights: new Set<number>() };
+    for (const w of weights) entry.weights.add(w);
+    ctx.usedFonts.set(key, entry);
+  }
+}
+
+/**
+ * `@font-face` rules (data URLs) for the faces the output uses: registered board fonts, then the supplied
+ * bundled faces. Weights pick the face CSS font matching would, so the embedded face is the one shown.
+ */
+function fontFaceStyle(ctx: Ctx, supplied: readonly FontFaceData[]): string {
+  if (ctx.usedFonts.size === 0) return '';
+  const registered: FontFaceData[] = [];
+  for (const f of ctx.fonts) {
+    const asset = ctx.assets.get(f.assetId);
+    if (asset && /^font\/(ttf|otf|woff2?)$/.test(asset.mime) && asset.data) {
+      registered.push({ family: f.family, weight: f.weight, style: f.style, mime: asset.mime, data: asset.data });
+    }
+  }
+  const rules: string[] = [];
+  const seen = new Set<string>();
+  for (const { family, weights } of ctx.usedFonts.values()) {
+    const key = family.toLowerCase();
+    const own = registered.filter((f) => f.family.toLowerCase() === key);
+    const faces = own.length > 0 ? own : supplied.filter((f) => f.family.toLowerCase() === key && f.style === 'normal');
+    if (faces.length === 0) continue;
+    const picks = new Set<FontFaceData>();
+    for (const w of weights) {
+      const m = matchWeight(faces.filter((f) => f.style === 'normal').map((f) => f.weight), w);
+      const face = faces.find((f) => f.weight === m && f.style === 'normal');
+      if (face) picks.add(face);
+    }
+    for (const f of faces) if (f.style === 'italic') picks.add(f);
+    for (const f of picks) {
+      const id = `${key}|${f.weight}|${f.style}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const format = { 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'truetype', 'font/otf': 'opentype' }[f.mime] ?? 'truetype';
+      rules.push(
+        `@font-face{font-family:'${f.family.replace(/['\\<>&]/g, '')}';font-weight:${f.weight};font-style:${f.style};` +
+          `src:url(data:${f.mime};base64,${safeBase64(f.data)}) format('${format}')}`,
+      );
+    }
+  }
+  return rules.length ? `<style>${rules.join('')}</style>` : '';
 }
 
 /**
@@ -665,7 +968,7 @@ function makeCtx(
  * Fails with `empty-scope` when nothing is selected.
  */
 export function renderToSvg(
-  doc: Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings'>>,
+  doc: Pick<BoardDocument, 'assets' | 'elements' | 'tokens'> & Partial<Pick<BoardDocument, 'settings' | 'fonts'>>,
   scope: ExportScope | readonly Element[],
   options: RenderSvgOptions = {},
 ): ExportResult<SvgOutput> {
@@ -695,14 +998,23 @@ export function renderToSvg(
   // Edges are resolved against the whole document so endpoints outside the scope still route.
   const modeOverride = options.tokenMode === 'light' || options.tokenMode === 'dark' ? options.tokenMode : undefined;
   const ctx = makeCtx(
-    { assets: doc.assets, elements: doc.elements, tokens: doc.tokens, ...(doc.settings ? { settings: doc.settings } : {}) },
+    {
+      assets: doc.assets,
+      elements: doc.elements,
+      tokens: doc.tokens,
+      ...(doc.settings ? { settings: doc.settings } : {}),
+      ...(doc.fonts ? { fonts: doc.fonts } : {}),
+    },
     palette,
     modeOverride,
   );
   for (const e of elements) ctx.byId.set(e.id, ctx.byId.get(e.id) ?? e);
+  // Background blur re-renders the exported elements beneath an element (never ones outside the scope).
+  ctx.backdrop = { ...(bg ? { background: bg } : {}), scope: new Set(elements.map((e) => e.id)) };
 
   const body = elements.map((e) => renderElement(e, ctx)).join('');
-  const defs = ctx.clipDefs.size ? `<defs>${[...ctx.clipDefs.values()].join('')}</defs>` : '';
+  const fontStyle = fontFaceStyle(ctx, options.fontFaces ?? []);
+  const defs = ctx.clipDefs.size || fontStyle ? `<defs>${fontStyle}${[...ctx.clipDefs.values()].join('')}</defs>` : '';
   const bgRect = bg ? `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(bg)}"/>` : '';
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +

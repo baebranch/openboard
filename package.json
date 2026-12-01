@@ -1,7 +1,7 @@
 {
   "name": "openboard",
   "displayName": "%openboard.displayName%",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "publisher": "baebranch",
   "description": "%openboard.description%",
@@ -210,6 +210,11 @@
           "default": "horizontal",
           "description": "%openboard.config.autoLayoutDirection%"
         },
+        "openboard.showConnectionPoints": {
+          "type": "boolean",
+          "default": false,
+          "description": "%openboard.config.showConnectionPoints%"
+        },
         "openboard.mcp.enabled": {
           "type": "boolean",
           "default": true,
@@ -325,6 +330,16 @@
                 "token.list",
                 "token.detach",
                 "token.mode",
+                "font.register",
+                "font.list",
+                "font.remove",
+                "board.lint",
+                "style.create",
+                "style.update",
+                "style.delete",
+                "style.list",
+                "style.apply",
+                "ui.create",
                 "component.create",
                 "component.remove",
                 "component.list",
@@ -400,12 +415,18 @@
     "gen:icon": "node scripts/gen-icon.mjs",
     "gen:icon-set": "node scripts/gen-icon-set.mjs",
     "check:icon-set": "node scripts/gen-icon-set.mjs --check",
+    "gen:font-metrics": "node scripts/gen-font-metrics.mjs",
+    "check:font-metrics": "node scripts/gen-font-metrics.mjs --check",
     "package": "npm run build:schemas && node esbuild.config.mjs --minify && npm run gen:manifest -- --check && vsce package",
     "test:perf": "vitest run --config vitest.perf.config.mts",
     "build:integration": "node scripts/build-integration.mjs",
     "test:integration": "node esbuild.config.mjs && node scripts/build-integration.mjs && node out-int/runTest.js"
   },
   "devDependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/open-sans": "5.3.0",
+    "@fontsource/poppins": "5.3.0",
+    "@fontsource/roboto": "5.3.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "22.20.5",

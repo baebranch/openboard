@@ -26,7 +26,9 @@ afterEach(() => {
   setOpSender(undefined);
 });
 
-const buttons = (): HTMLButtonElement[] => screen.getAllByRole('button') as HTMLButtonElement[];
+/** The tool buttons (the view toggles below the tools are a separate group). */
+const buttons = (): HTMLButtonElement[] =>
+  Array.from(screen.getByRole('toolbar', { name: 'Tools' }).querySelectorAll('button')) as HTMLButtonElement[];
 
 describe('ToolPalette accessibility (Req 5.14)', () => {
   it('renders 14 tool buttons with unique non-empty accessible names and one pressed', () => {
