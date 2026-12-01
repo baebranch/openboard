@@ -4,6 +4,7 @@
  * Both tools are `async` board tools: they read the resolved model without a transaction.
  */
 import { serialize } from '../format/serializer';
+import { base64Encode } from '../format/sha256';
 import { intersects, rotatedBounds } from '../model/geometry';
 import type { BoardDocument, Bounds, Element } from '../model/types';
 import {
@@ -53,7 +54,7 @@ const MIME: Record<ExportFormat, string> = {
   pdf: 'application/pdf',
 };
 
-const toBase64 = (b: Uint8Array): string => Buffer.from(b).toString('base64');
+const toBase64 = base64Encode;
 
 interface Rendered {
   bytes: Uint8Array;

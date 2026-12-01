@@ -8,9 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.2.0] - 2026-11-30
 
-Design quality for mockups, especially ones built by AI agents: visual effects, real typography and bundled fonts, a design system (styles, token bindings, UI components), richer auto layout, and agent tools to preview, diff and lint a design.
+Design quality for mockups, especially ones built by AI agents: visual effects, real typography and bundled fonts, a design system (styles, token bindings, UI components), richer auto layout, and agent tools to preview, diff and lint a design. Plus a website with a live demo of the editor that runs in the browser.
 
 ### Added
+
+- Website and live demo at [baebranch.github.io/openboard](https://baebranch.github.io/openboard/): a landing page and the OpenBoard editor running entirely in the browser, with autosave, Open/Save of `.openboard` files, undo/redo, light and dark mode and a sample dashboard.
+- WebMCP: in browsers that support it, the demo registers the five agent tools with `document.modelContext`, so a browser agent can build boards in the page. Scripts and destructive actions ask for confirmation.
 
 - Visual effects on shapes, frames, stickies and flow nodes, rendered the same on the canvas and in SVG, PNG and PDF exports:
   - `shadows`: up to 8 drop and inner shadows per element (x, y, blur, spread, color, opacity) that follow the exact outline and corner radii.
@@ -42,10 +45,18 @@ Design quality for mockups, especially ones built by AI agents: visual effects, 
 - Board files have schema version 3. Boards that use a visual effect, typography field, registered font, named style, binding or the new layout options are saved as version 3; other boards are still saved as version 1 or 2, so older builds keep opening them. Older builds open version 3 boards read-only.
 - Hovering an element with the select tool shows the blue selection box with a thin line instead of the connection dots. Line weight now tells the states apart: 1px on hover, 1.5px for each element of a multi-selection, 2px for the selection box.
 - The internal registry has 50 actions (was 40); `openboard_read_skill` has a new `design` topic. The five exposed agent tools are unchanged.
+- Only top-level frames show a name label on the canvas and in exports. Nested frames (rows, cards and buttons inside a mockup) no longer draw their names over neighbouring content; the name is still shown in the properties and layers panels.
+- The zoom controls sit 2px from the minimap, the same spacing as the properties panel below the export group and the sidebar beside the tool palette.
+- The React Flow attribution moved to the bottom-left corner.
+- The shared core no longer uses Node APIs: PNG and PDF compression use `fflate`, base64 no longer needs `Buffer`, and hosts supply the QuickJS WebAssembly and font decompression. The extension behaves as before.
+- Registering a WOFF2 font where Brotli is unavailable (the web demo) now says to use a TTF, OTF or WOFF file instead.
+- The repository, issue and homepage links point to github.com/baebranch/openboard and the new site.
 
 ### Fixed
 
 - Built-in library UI kit components (button, input field, card, ...) rendered at 1% opacity.
+- Auto layout kept children in the order they were created only by chance. Stacks ordered children by their center, so the parts of a new UI component (all created at one point) were sorted by size, putting a navbar's button before its title or a card's body text above its title. Stacks now order by each child's leading edge, with creation order breaking ties.
+- `openboard.ui.create` and `openboard.element.create` without `x`/`y` append a new child to the end of a stack frame. Before, it went to the frame's origin and could land before existing children.
 
 ## [0.1.1] - 2026-11-26
 
@@ -115,7 +126,7 @@ Medians from `npm run test:perf` on one development machine (Windows, i7-10750H,
 
 Two results are over budget in some runs and only pass because of the 3x tolerance: token resolution (one run measured a 1.38 ms median against the 1 ms budget; another measured 0.54 ms) and sync plus layout of 100 instances (296 ms against 250 ms). Ranges show two runs on the same machine.
 
-## [0.0.1] - 2026-11-20
+## 0.0.1 - 2026-11-20
 
 ### Added
 
@@ -127,8 +138,7 @@ Two results are over budget in some runs and only pass because of the 3x toleran
 - Exported `{ list, describe, invoke }` API and the `openboard.invokeTool` command.
 - JSON Schema validation for `*.openboard` files.
 
-[Unreleased]: https://github.com/openboard-dev/openboard/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/openboard-dev/openboard/compare/v0.1.1...v0.2.0
-[0.1.1]: https://github.com/openboard-dev/openboard/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/openboard-dev/openboard/compare/v0.0.1...v0.1.0
-[0.0.1]: https://github.com/openboard-dev/openboard/releases/tag/v0.0.1
+[Unreleased]: https://github.com/baebranch/openboard/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/baebranch/openboard/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/baebranch/openboard/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/baebranch/openboard/releases/tag/v0.1.0

@@ -16,6 +16,30 @@
       "problemMatcher": []
     },
     {
+      "label": "openboard: build site",
+      "detail": "Builds the GitHub Pages site and web demo into dist-site/",
+      "type": "shell",
+      "command": "npm run build:schemas && npm run build:site",
+      "problemMatcher": []
+    },
+    {
+      "label": "openboard: serve site",
+      "detail": "Serves dist-site/ at http://localhost:5173/openboard/ (like GitHub Pages)",
+      "type": "shell",
+      "command": "npm run serve:site",
+      "dependsOn": ["openboard: build site"],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "openboard-site",
+        "pattern": { "regexp": "^__never__$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "^> openboard@",
+          "endsPattern": "OpenBoard site: http://localhost"
+        }
+      }
+    },
+    {
       "label": "openboard: package (vsix)",
       "detail": "Minified production build + manifest check, outputs openboard.vsix",
       "type": "shell",

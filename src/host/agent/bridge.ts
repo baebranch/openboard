@@ -18,6 +18,7 @@ import {
   withSkillHint,
   type SkillFile,
 } from '../../codemode/surface';
+import { base64Decode } from '../../core/format/sha256';
 import { buildConfirmation, isDestructiveInvocation } from '../../core/tools/confirm';
 import type { InvokeOptions, ToolDefinition, ToolDescription } from '../../core/tools/registry';
 import { ToolSession } from '../../core/tools/session';
@@ -90,7 +91,7 @@ export function normalizeInvokeArgs(
 }
 
 function fromBase64(s: string): Uint8Array {
-  return new Uint8Array(Buffer.from(s, 'base64'));
+  return base64Decode(s) ?? new Uint8Array();
 }
 
 function isImageItem(v: unknown): v is { mimeType: string; data: string } {

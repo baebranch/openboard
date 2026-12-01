@@ -68,13 +68,18 @@
   gap: 6px;
 }
 
-/* Shared by the properties panel (max-height) and the minimap (size/position). */
+/*
+ * Shared by the floating panels. Panels that belong together sit --ob-panel-adjacent-gap apart:
+ * the properties panel under the export group, the sidebar beside the tool palette, the zoom
+ * controls beside the minimap. --ob-panel-gap keeps the properties panel clear of the minimap.
+ */
 .ob-app {
   --ob-minimap-width: 200px;
   --ob-minimap-height: 140px;
   --ob-minimap-offset: 12px;
   --ob-properties-top: 56px;
   --ob-panel-gap: 12px;
+  --ob-panel-adjacent-gap: 2px;
 }
 
 .ob-app > .ob-properties {
@@ -656,7 +661,7 @@ body.vscode-high-contrast-light .ob-selection {
   box-shadow: var(--ob-shadow, 0 2px 8px rgba(0, 0, 0, 0.36));
 }
 .ob-zoom.ob-zoom-beside-minimap {
-  right: calc(var(--ob-minimap-offset, 12px) + var(--ob-minimap-width, 200px) + 8px);
+  right: calc(var(--ob-minimap-offset, 12px) + var(--ob-minimap-width, 200px) + var(--ob-panel-adjacent-gap, 2px));
 }
 .ob-zoom button {
   display: inline-flex;

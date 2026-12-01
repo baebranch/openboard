@@ -1,4 +1,7 @@
-/** Composition helper: builds the registry with all tool modules (no vscode import). */
+/**
+ * Composition helper: builds the registry with all tool modules. Platform-neutral (no vscode or Node
+ * imports), so the VS Code host and the web demo share it; host services are passed in.
+ */
 import { registerArrangeTools } from '../../core/tools/arrange-tools';
 import { registerBatchTool } from '../../core/tools/batch-tool';
 import { registerConnectTools } from '../../core/tools/connect-tools';
@@ -19,7 +22,6 @@ import { registerStyleTools } from '../../core/tools/style-tools';
 import { registerUiTools } from '../../core/tools/ui-tools';
 import type { FontDecoders } from '../../core/text/font-file';
 import { DefaultToolRegistry, type ToolRegistryOptions } from '../../core/tools/registry';
-import { brotliDecompressSync, inflateSync } from 'node:zlib';
 import { HostBoardResolver, type BoardHost } from '../../core/tools/resolution';
 
 export interface CreateRegistryOptions {
@@ -32,14 +34,12 @@ export interface CreateRegistryOptions {
   selection?: SelectionStore;
   /** Installed font families once known (for missing-font warnings); undefined while unknown. */
   installedFonts?: () => readonly string[] | undefined;
+  /**
+   * Decompression for registering WOFF (zlib) and WOFF2 (Brotli) font files. Node hosts pass
+   * `nodeFontDecoders`; without a decoder that format is refused with a clear message.
+   */
+  fontDecoders?: FontDecoders;
 }
-
-/** WOFF (zlib) and WOFF2 (brotli) decompression for font registration, with an output size cap. */
-const MAX_FONT_DECODED_BYTES = 64 * 1024 * 1024;
-export const nodeFontDecoders: FontDecoders = {
-  inflate: (b) => new Uint8Array(inflateSync(b, { maxOutputLength: MAX_FONT_DECODED_BYTES })),
-  brotli: (b) => new Uint8Array(brotliDecompressSync(b, { maxOutputLength: MAX_FONT_DECODED_BYTES })),
-};
 
 export function createRegistry(options: CreateRegistryOptions): DefaultToolRegistry {
   const registry = new DefaultToolRegistry({
@@ -47,7 +47,7 @@ export function createRegistry(options: CreateRegistryOptions): DefaultToolRegis
     resolver: new HostBoardResolver(options.boardHost),
   });
   registerElementTools(registry, options.installedFonts ? { installedFonts: options.installedFonts } : {});
-  registerFontTools(registry, { decoders: nodeFontDecoders });
+  registerFontTools(registry, { decoders: options.fontDecoders ?? {} });
   registerLintTools(registry, options.installedFonts ? { installedFonts: options.installedFonts } : {});
   registerStyleTools(registry);
   registerUiTools(registry);

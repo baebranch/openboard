@@ -766,9 +766,10 @@ function renderElementBase(el: Element, ctx: Ctx): string {
           ctx,
           `${shapePath(el, el.style.cornerRadius)} fill="${escapeXml(fillPaintOf(el, ctx))}"${strokeAttrs(el, ctx)}/>` + imageFillLayer(el, ctx),
         ) +
-          // Instances and their derived child Frames omit the name label: it repeats the master's
-          // and clutters repeated components. The name stays in the Properties_Panel.
-          (el.instanceOf !== undefined || el.id.includes('::')
+          // Only top-level Frames show a name label. Nested Frames (rows, cards, buttons of a mockup)
+          // would cover their siblings, and instances repeat the master's name. The name stays in the
+          // Properties_Panel and the Layers panel.
+          (el.parentId !== undefined || el.instanceOf !== undefined || el.id.includes('::')
             ? ''
             : renderText(
                 { x: el.x, y: el.y - 20, width: el.width, height: 18 },

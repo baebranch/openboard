@@ -5,6 +5,7 @@
  * The compiled validators are loaded on first use (Req 1.7).
  */
 import * as vscode from 'vscode';
+import '../codemode/wasm-node'; // code mode reads quickjs.wasm from dist/
 import { createEmptyDocument } from '../core/format/parser';
 import { toggledGridSettings } from '../core/model/grid';
 import { MemorySelectionStore } from '../core/tools/view-tools';
@@ -12,6 +13,7 @@ import { createMessageValidation } from '../shared/messages';
 import { activateAgentSurface } from './agent/lm-glue';
 import type { OpenBoardApi } from './agent/bridge';
 import { createRegistry } from './agent/registry-setup';
+import { nodeFontDecoders } from './agent/node-font-decoders';
 import { listInstalledFonts } from './fonts';
 import { activateMcp } from './ipc/mcp-glue';
 import { activeBoardEditorUri, createBoardHost, createExportHost, createLifecycleHost, hasActiveBoardEditor } from './board-host';
@@ -150,6 +152,7 @@ export function activate(context: vscode.ExtensionContext): OpenBoardApi {
     lifecycleHost: createLifecycleHost(provider, writer),
     selection,
     installedFonts: () => installedFonts,
+    fontDecoders: nodeFontDecoders,
   });
 
   disposables.push(BoardEditorProvider.register(provider));

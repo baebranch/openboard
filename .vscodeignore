@@ -20,6 +20,8 @@ tsconfig.json
 vitest.config.mts
 vitest.perf.config.mts
 docs/**
+site/**
+dist-site/**
 *.vsix
 diff.md
 scratch-*

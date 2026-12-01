@@ -151,7 +151,7 @@ function woffTables(b: Uint8Array, dec: FontDecoders): Tables | string {
     if (!WANTED.has(tag)) continue;
     const raw = b.subarray(offset, offset + comp);
     if (comp < orig) {
-      if (!dec.inflate) return 'WOFF decompression is not available here';
+      if (!dec.inflate) return 'compressed WOFF files are not supported here; use a TTF or OTF file instead';
       out.set(tag, dec.inflate(raw));
     } else out.set(tag, raw);
   }
@@ -179,7 +179,10 @@ function base128(b: Uint8Array, pos: { o: number }): number {
 
 /** WOFF2 tables; a transformed hmtx is reported as missing (the metrics are then approximate). */
 function woff2Tables(b: Uint8Array, dec: FontDecoders): Tables | string {
+  // Hosts without a Brotli decoder (the web demo) cannot read WOFF2 at all.
+  if (!dec.brotli) return 'WOFF2 files are not supported here; use a TTF, OTF or WOFF file instead';
   if (u32(b, 4) === 0x74746366) return 'font collections are not supported';
+  const brotli = dec.brotli;
   const n = u16(b, 12);
   const compressed = u32(b, 20);
   if (n <= 0 || n > MAX_TABLES || compressed < 0) return 'the WOFF2 file has no table directory';
@@ -205,9 +208,8 @@ function woff2Tables(b: Uint8Array, dec: FontDecoders): Tables | string {
     }
     dir.push({ tag, length, transformed: !nullTransform });
   }
-  if (!dec.brotli) return 'WOFF2 decompression is not available here';
   if (pos.o + compressed > b.length) return 'the WOFF2 data is truncated';
-  const data = dec.brotli(b.subarray(pos.o, pos.o + compressed));
+  const data = brotli(b.subarray(pos.o, pos.o + compressed));
   const out: Tables = new Map();
   let at = 0;
   for (const t of dir) {

@@ -54,15 +54,21 @@ describe('arrangeStack', () => {
     expect(one.get('a')!.x).toBe(7);
   });
 
-  it('orders by main-axis center with stored order as tie-break', () => {
+  it('orders by main-axis start with stored order as tie-break', () => {
     const r = arrangeStack(frame(cfg()), [kid('a', 50, 10), kid('b', 0, 10), kid('c', 0, 10)]);
     expect(r.get('b')!.x).toBe(0);
     expect(r.get('c')!.x).toBe(10);
     expect(r.get('a')!.x).toBe(20);
-    // center, not left edge: wide child with smaller x but larger center goes later
+    // leading edge, not center: a wide child that starts first stays first
     const w = arrangeStack(frame(cfg()), [kid('wide', 0, 100), kid('small', 10, 10)]);
-    expect(w.get('small')!.x).toBe(0);
-    expect(w.get('wide')!.x).toBe(10);
+    expect(w.get('wide')!.x).toBe(0);
+    expect(w.get('small')!.x).toBe(100);
+  });
+
+  it('keeps stored order for children created at one point, whatever their sizes', () => {
+    // A component's parts all start at the same point before the first layout pass.
+    const r = arrangeStack(frame(cfg()), [kid('title', 0, 80), kid('links', 0, 200), kid('button', 0, 40)]);
+    expect([r.get('title')!.x, r.get('links')!.x, r.get('button')!.x]).toEqual([0, 80, 280]);
   });
 
   it('cross-axis alignment', () => {

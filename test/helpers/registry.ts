@@ -21,7 +21,7 @@ import { registerImportTools } from '../../src/core/tools/import-tools';
 import { registerLayoutTools } from '../../src/core/tools/layout-tools';
 import { registerTokenTools } from '../../src/core/tools/token-tools';
 import { registerFontTools } from '../../src/core/tools/font-tools';
-import { nodeFontDecoders } from '../../src/host/agent/registry-setup';
+import { nodeFontDecoders } from '../../src/host/agent/node-font-decoders';
 import { registerComponentTools } from '../../src/core/tools/component-tools';
 import { registerIconTools } from '../../src/core/tools/icon-tools';
 import { registerLintTools } from '../../src/core/tools/lint-tools';

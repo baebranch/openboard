@@ -17,6 +17,7 @@ import {
   type Sizing,
   type Spacing,
 } from '../layout/types';
+import { stackAppendPoint } from '../layout/stack';
 import { scanTokenReferences } from '../tokens/references';
 import { isTokenReference, tokenRefName, validateTokenName } from '../tokens/validate';
 import {
@@ -748,7 +749,10 @@ function buildElement(raw: Record<string, unknown>, index: number, tx?: Tx): Ele
   void _t;
   const flat = { ...(styleIn as Record<string, unknown> | undefined), ...rest };
   const isIcon = type === 'icon';
-  const defaults = { x: 0, y: 0, width: isIcon ? ICON_DEFAULT_SIZE : 100, height: isIcon ? ICON_DEFAULT_SIZE : 100, rotation: 0 };
+  // Without a position, a child of a stack Layout_Frame goes after the children already there.
+  const parent = tx && typeof raw['parentId'] === 'string' && raw['x'] === undefined && raw['y'] === undefined ? tx.doc.elements.find((e) => e.id === raw['parentId']) : undefined;
+  const at = parent ? stackAppendPoint(parent, tx!.doc.elements) : undefined;
+  const defaults = { x: at?.x ?? 0, y: at?.y ?? 0, width: isIcon ? ICON_DEFAULT_SIZE : 100, height: isIcon ? ICON_DEFAULT_SIZE : 100, rotation: 0 };
   const n = normalise(type, flat, { width: defaults.width, height: defaults.height }, where);
   if (tx && ('bindings' in n.top || 'styleRefs' in n.top)) resolveLinks(tx, type, undefined, n.top, n.style, where);
   const el: Record<string, unknown> = {

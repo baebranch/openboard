@@ -244,6 +244,51 @@ describe('ui.create', () => {
     expect(el(inside.id).style.cornerRadius).toBe(4);
     expect((await run('openboard.ui.create', { component: 'button', parentId: 'nope' })).error.code).toBe('not_found');
   });
+
+  /** Children of `parentId` in visual order along the parent's main axis, as names or texts. */
+  const visualOrder = (doc: BoardDocument, parentId: string, axis: 'x' | 'y'): string[] =>
+    doc.elements
+      .filter((e) => e.parentId === parentId)
+      .sort((a, b) => a[axis] - b[axis])
+      .map((e: any) => (e.type === 'frame' ? e.name : e.runs.map((r: any) => r.text).join('')));
+
+  it('lays out component parts in builder order, whatever their sizes', async () => {
+    const { run, model } = setup();
+    const nav = await run('openboard.ui.create', { component: 'navbar', title: 'Acme', items: ['Overview', 'Reports', 'Customers'], action: 'New' });
+    expect(visualOrder(model.getDocument(), nav.id, 'x')).toEqual(['Acme', 'Links', 'Button / New']);
+    // A title that wraps to more lines than the body text still comes first.
+    const card = await run('openboard.ui.create', {
+      component: 'card',
+      width: 200,
+      title: 'A very long card title that wraps onto several lines',
+      text: 'Short.',
+    });
+    expect(visualOrder(model.getDocument(), card.id, 'y')).toEqual(['A very long card title that wraps onto several lines', 'Short.']);
+  });
+
+  it('appends children created without a position to a stack', async () => {
+    const { run, model } = setup();
+    await run('openboard.element.create', {
+      elements: [
+        {
+          type: 'frame',
+          id: 'screen',
+          x: 0,
+          y: 0,
+          width: 800,
+          height: 100,
+          layout: { direction: 'vertical', gap: 16, padding: { top: 0, right: 0, bottom: 0, left: 0 }, mainAlign: 'start', crossAlign: 'start' },
+          sizing: { width: 'fixed', height: 'hug' },
+        },
+      ],
+    });
+    expect(model.getDocument().elements.some((e) => e.id === 'screen')).toBe(true);
+    await run('openboard.ui.create', { component: 'navbar', parentId: 'screen', width: 800 });
+    await run('openboard.element.create', { elements: [{ type: 'frame', id: 'stats', name: 'Stats', parentId: 'screen', width: 800, height: 300 }] });
+    await run('openboard.ui.create', { component: 'table', parentId: 'screen', width: 800 });
+    await run('openboard.element.create', { elements: [{ type: 'frame', id: 'a', name: 'A', parentId: 'screen', width: 800, height: 20 }, { type: 'frame', id: 'b', name: 'B', parentId: 'screen', width: 800, height: 400 }] });
+    expect(visualOrder(model.getDocument(), 'screen', 'y')).toEqual(['Navbar', 'Stats', 'Table', 'A', 'B']);
+  });
 });
 
 describe('layout: wrap, grid, alignSelf, min/max', () => {

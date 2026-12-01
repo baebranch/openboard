@@ -8,12 +8,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openboard-dev/openboard.git"
+    "url": "https://github.com/baebranch/openboard.git"
   },
   "bugs": {
-    "url": "https://github.com/openboard-dev/openboard/issues"
+    "url": "https://github.com/baebranch/openboard/issues"
   },
-  "homepage": "https://github.com/openboard-dev/openboard#readme",
+  "homepage": "https://baebranch.github.io/openboard/",
   "categories": [
     "Visualization",
     "Other"
@@ -417,6 +417,9 @@
     "check:icon-set": "node scripts/gen-icon-set.mjs --check",
     "gen:font-metrics": "node scripts/gen-font-metrics.mjs",
     "check:font-metrics": "node scripts/gen-font-metrics.mjs --check",
+    "build:site": "node scripts/build-site.mjs",
+    "build:site:prod": "node scripts/build-site.mjs --minify",
+    "serve:site": "node scripts/serve-site.mjs",
     "package": "npm run build:schemas && node esbuild.config.mjs --minify && npm run gen:manifest -- --check && vsce package",
     "test:perf": "vitest run --config vitest.perf.config.mts",
     "build:integration": "node scripts/build-integration.mjs",
@@ -452,6 +455,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@vscode/l10n": "0.0.18",
     "@xyflow/react": "13.0.2",
+    "fflate": "0.8.3",
     "quickjs-emscripten-core": "0.32.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -43,6 +43,29 @@ function r2(value: number): number {
   return round2(value) + 0;
 }
 
+/**
+ * Where a new child of `parent` goes when the caller gives no position, so it is appended: a stack
+ * orders children by position, so the point lies past the existing children on the main axis (a
+ * wrapping stack: past the last line, which starts a new line at the end). Undefined when `parent` is
+ * not a stack Layout_Frame; grids place children in z-order, so any position appends there.
+ */
+export function stackAppendPoint(
+  parent: { id: ElementId; type: string; x: number; y: number; layout?: LayoutSpec },
+  elements: readonly { parentId?: ElementId; type: string; x: number; y: number; width: number; height: number; ignoreLayout?: boolean }[],
+): { x: number; y: number } | undefined {
+  const layout = parent.layout;
+  if (parent.type !== 'frame' || layout === undefined || isGrid(layout)) return undefined;
+  const horizontal = layout.direction === 'horizontal';
+  const kids = elements.filter((e) => e.parentId === parent.id && e.type !== 'edge' && e.ignoreLayout !== true);
+  if (kids.length === 0) return { x: parent.x, y: parent.y };
+  if (layout.wrap === true) {
+    const crossEnd = Math.max(...kids.map((e) => (horizontal ? e.y + e.height : e.x + e.width)));
+    return horizontal ? { x: parent.x, y: r2(crossEnd + 1) } : { x: r2(crossEnd + 1), y: parent.y };
+  }
+  const mainEnd = Math.max(...kids.map((e) => (horizontal ? e.x + e.width : e.y + e.height)));
+  return horizontal ? { x: r2(mainEnd + 1), y: parent.y } : { x: parent.x, y: r2(mainEnd + 1) };
+}
+
 /** Gap between wrapped lines or grid rows. */
 export function rowGapOf(layout: LayoutConfig): number {
   return layout.rowGap ?? layout.gap;
@@ -79,10 +102,12 @@ export function breakLines(mainSizes: readonly number[], innerMain: number, gap:
 }
 
 /**
- * Stack children in arrangement order: by main-axis center, ties by input order. A wrapping stack reads
- * in visual order instead: children are grouped into lines by overlapping cross-axis ranges, lines are
- * ordered along the cross axis and children within a line by main-axis center. Once arranged, the
- * groups are exactly the lines, so the order (and the layout) is stable.
+ * Stack children in arrangement order: by main-axis start (leading edge), ties by input (z) order.
+ * Children that share a start, such as the parts of a component created at one point, therefore keep
+ * their creation order whatever their sizes. A wrapping stack reads in visual order instead: children
+ * are grouped into lines by overlapping cross-axis ranges, lines are ordered along the cross axis and
+ * children within a line by main-axis start. Once arranged, the groups are exactly the lines, so the
+ * order (and the layout) is stable.
  */
 export function orderStackChildren<T extends Pick<StackChildInput, 'x' | 'y' | 'width' | 'height' | 'ignoreLayout'>>(
   children: readonly T[],
@@ -94,11 +119,11 @@ export function orderStackChildren<T extends Pick<StackChildInput, 'x' | 'y' | '
     .map((c, index) => ({
       c,
       index,
-      center: horizontal ? c.x + c.width / 2 : c.y + c.height / 2,
+      main: horizontal ? c.x : c.y,
       start: horizontal ? c.y : c.x,
       end: horizontal ? c.y + c.height : c.x + c.width,
     }));
-  const byMain = (a: (typeof items)[number], b: (typeof items)[number]): number => a.center - b.center || a.index - b.index;
+  const byMain = (a: (typeof items)[number], b: (typeof items)[number]): number => a.main - b.main || a.index - b.index;
   if (!wrap) return items.sort(byMain).map((e) => e.c);
   const lines: { end: number; members: typeof items }[] = [];
   for (const it of [...items].sort((a, b) => a.start - b.start || a.index - b.index)) {

@@ -708,6 +708,7 @@ function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: Inner
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         proOptions={{ hideAttribution: false }}
+        attributionPosition="bottom-left"
       >
         {gridOn && <Background variant={BackgroundVariant.Dots} gap={spacing} size={1.5} />}
       </ReactFlow>

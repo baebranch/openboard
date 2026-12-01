@@ -4,6 +4,7 @@
  * shadows. Missing theme Tokens are seeded (existing ones keep their values, so updating a Token
  * restyles every helper). One undo step.
  */
+import { stackAppendPoint } from '../layout/stack';
 import { newId } from '../model/ids';
 import { s } from '../schema/builder';
 import { frameNestingProblem } from '../shapes';
@@ -69,6 +70,12 @@ export const uiCreateTool: ToolDefinition<UiInput, UiOutput> = {
     }
     const { board: _b, component, name, ...props } = input;
     void _b;
+    // Without a position, a component added to a stack goes after the children already there.
+    if (input.parentId !== undefined && props.x === undefined && props.y === undefined) {
+      const parent = tx.doc.elements.find((e) => e.id === input.parentId)!;
+      const at = stackAppendPoint(parent, tx.doc.elements);
+      if (at) Object.assign(props, at);
+    }
     const built = buildUi(component, props, newId);
     if (name !== undefined && name !== '') {
       const root = built.elements.find((e) => e.id === built.id);

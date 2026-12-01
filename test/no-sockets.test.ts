@@ -47,6 +47,8 @@ const importRe = new RegExp(
 const netImportRe = /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)['"](?:node:)?net(?:\/[^'"]*)?['"]/;
 const NET_DIRS = ['src/host/ipc/', 'src/mcp/'];
 const inNetDir = (rel: string): boolean => NET_DIRS.some((d) => rel.startsWith(d));
+/** The single file allowed to call fetch(): the browser demo loading its own same-origin assets. */
+const WEB_ASSET_FETCHER = 'src/web/site-asset.ts';
 const usageRes: [string, RegExp][] = [
   ['fetch(', /(?<![\w.])fetch\s*\(|\bglobalThis\.fetch\b|\bwindow\.fetch\b/],
   ['XMLHttpRequest', /\bXMLHttpRequest\b/],
@@ -65,9 +67,23 @@ describe('no TCP / no network: static scan of src/', () => {
       const rel = path.relative(root, file).replace(/\\/g, '/');
       const text = stripComments(readFileSync(file, 'utf8'));
       if (importRe.test(text)) offenders.push(`${rel}: banned module import`);
-      for (const [label, re] of usageRes) if (re.test(text)) offenders.push(`${rel}: ${label}`);
+      for (const [label, re] of usageRes) {
+        // The browser demo may fetch its own same-origin static files, through this one helper only.
+        if (label === 'fetch(' && rel === WEB_ASSET_FETCHER) continue;
+        if (re.test(text)) offenders.push(`${rel}: ${label}`);
+      }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('the web demo asset fetcher refuses cross-origin URLs and is used only by the web host', () => {
+    const text = stripComments(readFileSync(path.join(root, WEB_ASSET_FETCHER), 'utf8'));
+    expect(text).toMatch(/url\.origin\s*!==\s*location\.origin/);
+    expect(text.match(/(?<![\w.])fetch\s*\(/g)?.length).toBe(1);
+    const users = sourceFiles
+      .map((f) => path.relative(root, f).replace(/\\/g, '/'))
+      .filter((rel) => rel !== WEB_ASSET_FETCHER && /from\s*['"][^'"]*site-asset['"]/.test(readFileSync(path.join(root, rel), 'utf8')));
+    expect(users.every((rel) => rel.startsWith('src/web/'))).toBe(true);
   });
 
   it('uses `net` and creates servers only in src/host/ipc and src/mcp', () => {

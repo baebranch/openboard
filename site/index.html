@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; base-uri 'self'; form-action 'none'" />
+    <title>OpenBoard: free, open source whiteboards and UI mockups in VS Code, built with AI agents</title>
+    <meta
+      name="description"
+      content="OpenBoard is a free, open source infinite-canvas whiteboard and UI mockup editor for VS Code. Boards are plain JSON files you commit to source control, and AI agents can draw them through MCP, VS Code language model tools or WebMCP."
+    />
+    <meta name="theme-color" content="#c01f2e" />
+    <meta property="og:title" content="OpenBoard" />
+    <meta property="og:description" content="Free, open source whiteboards and UI mockups in your editor, built by you or your AI agent." />
+    <meta property="og:url" content="https://baebranch.github.io/openboard/" />
+    <meta property="og:image" content="https://baebranch.github.io/openboard/assets/icon.png" />
+    <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap top-inner">
+        <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="28" height="28" /> OpenBoard</a>
+        <nav aria-label="Site">
+          <a href="#features">Features</a>
+          <a href="#agents">AI agents</a>
+          <a href="#open-source">Open source</a>
+          <a href="#install">Install</a>
+          <a class="keep" href="https://github.com/baebranch/openboard">GitHub</a>
+        </nav>
+        <a class="button primary" href="demo/">Try the demo</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="wrap">
+          <ul class="chips" aria-label="Highlights">
+            <li>Free</li>
+            <li>Open source, MIT</li>
+            <li>Boards live in your repo</li>
+            <li>Works offline</li>
+          </ul>
+          <h1>Whiteboards and UI mockups in your editor, made by you or your <em>AI agent</em>.</h1>
+          <p class="lede">
+            OpenBoard is an infinite canvas inside VS Code for diagrams, flowcharts, notes and polished app screens. Every board is a plain
+            <code>.openboard</code> file you commit next to your code, and every edit is a tool an AI agent can call.
+          </p>
+          <div class="cta">
+            <a class="button primary" href="demo/">Try the live demo</a>
+            <a class="button" href="https://marketplace.visualstudio.com/items?itemName=baebranch.openboard">Install for VS Code</a>
+          </div>
+          <p class="note">The demo runs entirely in your browser. Nothing you draw leaves the tab.</p>
+
+          <figure class="shot">
+            <div class="shot-bar" aria-hidden="true">
+              <span class="shot-tab"><img src="assets/logo.svg" alt="" width="14" height="14" /> dashboard.openboard</span>
+            </div>
+            <picture>
+              <source srcset="assets/shot-dashboard-dark.png" media="(prefers-color-scheme: dark)" />
+              <img
+                class="frame"
+                src="assets/shot-dashboard-light.png"
+                width="2160"
+                height="1350"
+                alt="The OpenBoard editor: a dashboard mockup with a navbar, stat cards and a table on the canvas, the tool palette on the left, the properties panel showing auto layout settings on the right, and the minimap with zoom controls in the corner."
+              />
+            </picture>
+          </figure>
+        </div>
+      </section>
+
+      <section class="works" aria-label="Works with">
+        <div class="wrap">
+          <p>Works where you already work</p>
+          <ul>
+            <li>VS Code</li>
+            <li>VSCodium</li>
+            <li>Cursor</li>
+            <li>GitHub Copilot</li>
+            <li>Any MCP client</li>
+            <li>Browser agents with WebMCP</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="wrap">
+          <p class="kicker">Features</p>
+          <h2>One canvas for the whole idea, from sketch to finished screen</h2>
+          <p class="section-lede">Start with sticky notes and a flowchart, then turn them into mockups that look shipped, all on the same board.</p>
+          <div class="bento">
+            <article class="card wide">
+              <div>
+                <h3>Whiteboards and flowcharts</h3>
+                <p>
+                  Shapes, connectors that follow their ends, freehand ink, rich text, images, frames and sticky notes, with snapping, grid,
+                  minimap and full undo. Paste a Mermaid flowchart and it is laid out for you.
+                </p>
+              </div>
+              <figure class="shot">
+                <picture>
+                  <source srcset="assets/shot-flow-dark.png" media="(prefers-color-scheme: dark)" />
+                  <img
+                    class="frame"
+                    src="assets/shot-flow-light.png"
+                    width="2160"
+                    height="1350"
+                    loading="lazy"
+                    alt="A sign-up flowchart imported from Mermaid with three coloured sticky notes below it, one of them selected with its properties shown."
+                  />
+                </picture>
+              </figure>
+            </article>
+            <article class="card">
+              <span class="icon-tile" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 21V9" /></svg
+              ></span>
+              <h3>Mockups that look finished</h3>
+              <p>Shadows, gradients, background blur, bundled Inter, Roboto, Open Sans and Poppins, icons and device frames.</p>
+            </article>
+            <article class="card">
+              <span class="icon-tile" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="3" /><circle cx="17" cy="7" r="3" /><circle cx="7" cy="17" r="3" /><rect x="14" y="14" width="6" height="6" rx="1" /></svg
+              ></span>
+              <h3>Design system</h3>
+              <p>Tokens with light and dark values, named text, effect and color styles, and components with instances and overrides.</p>
+            </article>
+            <article class="card">
+              <span class="icon-tile" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1" /><rect x="3" y="12" width="8" height="8" rx="1" /><rect x="13" y="12" width="8" height="8" rx="1" /></svg
+              ></span>
+              <h3>Auto layout</h3>
+              <p>Stacks that hug or fill, wrapping rows, grids, per-child alignment, min and max sizes, and constraints.</p>
+            </article>
+            <article class="card">
+              <span class="icon-tile" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5" /><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg
+              ></span>
+              <h3>Export and present</h3>
+              <p>PNG, SVG, JPEG, WebP and multi-page PDF from the same renderer as the canvas. Every top-level frame is a slide.</p>
+            </article>
+            <article class="card">
+              <span class="icon-tile" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg
+              ></span>
+              <h3>Reusable library</h3>
+              <p>Save a selection to the board's library and place it again with one click, or start from built-in UI components.</p>
+            </article>
+            <article class="card">
+              <span class="icon-tile" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 7v5l3 2" /></svg
+              ></span>
+              <h3>Fast and local</h3>
+              <p>Everything runs on your machine. Fonts and icons are bundled, so boards open the same everywhere, even offline.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="agents" class="section alt">
+        <div class="wrap two">
+          <div>
+            <p class="kicker">AI agents</p>
+            <h2>Built for AI agents from the start</h2>
+            <p>
+              OpenBoard gives agents five small tools, the same everywhere: VS Code language model tools for Copilot and other agents, a
+              local MCP server for any MCP client, and WebMCP in the browser.
+            </p>
+            <ul class="ticks">
+              <li><strong>openboard_read_skill</strong>: built-in docs, generated from the tool schemas so they never drift.</li>
+              <li><strong>openboard_execute</strong>: JavaScript in a QuickJS sandbox with an <code>ob</code> API. One run is one undo step.</li>
+              <li><strong>openboard_call</strong>: any of 50 actions with a JSON input.</li>
+              <li><strong>openboard_workspaces</strong> and <strong>openboard_save</strong>.</li>
+            </ul>
+            <p>
+              Agents get tokenized UI components, a <code>board.preview</code> that reports what changed, and <code>board.lint</code> design
+              checks, so first drafts come out clean. Scripts and destructive actions ask you first.
+            </p>
+          </div>
+          <pre class="code" aria-label="Example agent script"><code><span class="code-title">openboard_execute</span>const b = ob.board();
+const card = await b.ui.card({
+  title: "Sign in",
+  text: "Use your work account.",
+  width: 360,
+});
+await b.ui.input({ parentId: card.id,
+  label: "Email", width: 312 });
+await b.ui.button({ parentId: card.id,
+  label: "Continue", size: "lg", width: 312 });
+const { findings } = await b.lint({ ids: [card.id] });
+return findings.length;</code></pre>
+        </div>
+      </section>
+
+      <section id="open-source" class="section">
+        <div class="wrap">
+          <p class="kicker">Free and open source</p>
+          <h2>Free, open source, and part of your repo</h2>
+          <p class="section-lede">No account, no subscription and no cloud. Your boards are files, so they live with the code they describe.</p>
+          <div class="pillars">
+            <article class="card">
+              <h3>Free</h3>
+              <p>Every feature, for everyone. Install it and start drawing; there is nothing to sign up for.</p>
+            </article>
+            <article class="card">
+              <h3>Open source</h3>
+              <p>MIT licensed and developed in the open on GitHub. Read the code, file issues and send pull requests.</p>
+            </article>
+            <article class="card">
+              <h3>In source control</h3>
+              <p>Boards are readable JSON with a published schema. Commit them, diff them and review them in pull requests like any other file.</p>
+            </article>
+          </div>
+          <div class="two">
+            <div>
+              <h3>Design changes you can review</h3>
+              <p class="small">
+                Keys are sorted and ids are stable, so a change on the canvas is a small, readable change in Git. Merge conflicts are ordinary
+                text conflicts, and every past version of a board is one checkout away.
+              </p>
+              <p class="small">No telemetry, no remote content, and the MCP server talks over a named pipe or Unix socket, never a network port.</p>
+            </div>
+            <pre class="code" aria-label="Example git diff of a board"><code><span class="code-title">git diff docs/signup.openboard</span><span class="dim">@@ -212,9 +212,9 @@</span>
+       "name": "Button / Continue",
+       "parentId": "card",
+       "style": {
+<span class="del">-        "fill": "token:accent",</span>
+<span class="add">+        "fill": "token:success",</span>
+         "opacity": 1,
+<span class="del">-        "strokeWidth": 0</span>
+<span class="add">+        "strokeWidth": 1</span>
+       },</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="webmcp" class="section alt">
+        <div class="wrap two">
+          <div>
+            <p class="kicker">WebMCP</p>
+            <h2>Let a browser agent draw in the demo</h2>
+            <p>
+              The live demo registers the five OpenBoard tools with <a href="https://developer.chrome.com/docs/ai/webmcp">WebMCP</a>
+              (<code>document.modelContext</code>), so an AI agent built into your browser can read the docs and build boards in the page.
+            </p>
+            <ol class="steps">
+              <li>Use a browser with WebMCP support. Chrome is trialling it; see Chrome's WebMCP documentation for how to turn it on.</li>
+              <li>Open the <a href="demo/">live demo</a>. The toolbar shows <em>WebMCP: 5 tools</em> when they are registered.</li>
+              <li>Ask your browser's agent to design something, for example “a settings screen for a mobile banking app”.</li>
+            </ol>
+            <p class="small">Without WebMCP the demo is still a full editor.</p>
+          </div>
+          <div class="panel">
+            <h3>Prefer your editor?</h3>
+            <p>In VS Code the same tools are available to Copilot and other agents as language model tools, and to any MCP client through the bundled local MCP server.</p>
+            <p><a href="https://github.com/baebranch/openboard#agent-tools">Agent setup in the README</a></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="closing">
+        <div class="wrap">
+          <h2>Start drawing in your editor</h2>
+          <p>OpenBoard works in VS Code 1.90 and later, and in compatible editors such as VSCodium and Cursor. Free, now and later.</p>
+          <div class="cta">
+            <a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=baebranch.openboard">Visual Studio Marketplace</a>
+            <a class="button" href="https://open-vsx.org/extension/baebranch/openboard">Open VSX</a>
+            <a class="button" href="https://github.com/baebranch/openboard/releases">Download a .vsix</a>
+          </div>
+          <p class="small">Or from the command line: <code>code --install-extension baebranch.openboard</code></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-inner">
+        <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="24" height="24" /> OpenBoard</a>
+        <div>
+          <p>Free and open source under the MIT license. Icons from Lucide (ISC). Bundled fonts under the SIL Open Font License.</p>
+          <p>
+            <a href="https://github.com/baebranch/openboard">Source on GitHub</a> ·
+            <a href="https://github.com/baebranch/openboard/blob/main/CHANGELOG.md">Changelog</a> · <a href="demo/">Live demo</a>
+          </p>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,6 +1,8 @@
 # OpenBoard
 
-An infinite-canvas whiteboard that opens `*.openboard` files as a custom editor in VS Code and compatible hosts (VSCodium, Cursor, and others). Boards are plain JSON, so they diff, merge and live in source control.
+An infinite-canvas whiteboard that opens `*.openboard` files as a custom editor in VS Code and compatible hosts (VSCodium, Cursor, and others). Boards are plain JSON, so they diff, merge and live in source control. Free and open source (MIT). [Try the live demo](https://baebranch.github.io/openboard/demo/).
+
+![The OpenBoard editor: a dashboard mockup on the canvas with the tool palette, the properties panel showing auto layout settings, and the minimap](site/assets/shot-dashboard-light.png)
 
 ## Features
 
@@ -11,6 +13,10 @@ An infinite-canvas whiteboard that opens `*.openboard` files as a custom editor 
 - Export to PNG, SVG, JPEG, WebP and PDF (PNG can embed the board so it can be re-imported).
 - Agent tools: every board operation is available to language models and other extensions.
 - Fully offline: no network access, telemetry or remote content. The optional MCP channel is local only (named pipe or Unix socket, never a TCP port).
+
+## Live demo
+
+Try OpenBoard in your browser at **[baebranch.github.io/openboard](https://baebranch.github.io/openboard/)**. The demo is the same editor and agent tool registry running entirely in the page: boards autosave to the browser's local storage, **Save** downloads a `.openboard` file, and nothing is sent anywhere. In a browser with [WebMCP](https://developer.chrome.com/docs/ai/webmcp) (`document.modelContext`), the five agent tools are registered with the page, so the browser's AI agent can build boards there; scripts and destructive actions ask first. Font upload in the demo accepts TTF, OTF and WOFF (not WOFF2).
 
 ## Usage
 
@@ -164,7 +170,7 @@ The command is `node` when it is on `PATH`; otherwise the IDE executable is used
 
 ## File format
 
-A `.openboard` file is UTF-8 JSON with `schemaVersion`, `meta`, `viewport`, `elements` (in z-order), `assets` (embedded images) and `library` (saved components). `schemaVersion` is 1 or 2 (see [Schema version 2](#schema-version-2)); version 1 is migrated in memory on open. Files over 200 MB, or that are not valid JSON or do not match the schema, are not opened in the board editor (use **Open as Text**). A JSON Schema (`src/core/schema/board.schema.json`) is registered for `*.openboard`, so the text view gets validation and completion.
+A `.openboard` file is UTF-8 JSON with `schemaVersion`, `meta`, `viewport`, `elements` (in z-order), `assets` (embedded images) and `library` (saved components). `schemaVersion` is 1, 2 or 3 (see [Schema versions](#schema-versions)); older versions are migrated in memory on open. Files over 200 MB, or that are not valid JSON or do not match the schema, are not opened in the board editor (use **Open as Text**). A JSON Schema (`src/core/schema/board.schema.json`) is registered for `*.openboard`, so the text view gets validation and completion.
 
 ## Offline and security notes
 
@@ -197,9 +203,11 @@ To publish by hand, use the VS Code tasks `openboard: publish to VS Code Marketp
 - Visual Studio Marketplace: `npx vsce publish --packagePath openboard.vsix` (needs the `VSCE_PAT` environment variable).
 - Open VSX: `npx ovsx publish openboard.vsix` (needs the `OVSX_PAT` environment variable). `ovsx` is a pinned dev dependency, so `npx` runs the local copy.
 
+The **Site** workflow (`.github/workflows/pages.yml`) builds the website and web demo on every pull request and deploys them to GitHub Pages on every push to `main`. It needs **Settings > Pages > Source: GitHub Actions** once.
+
 ## Installing from a release
 
-Download `openboard-<version>.vsix` from the [GitHub releases](https://github.com/openboard-dev/openboard/releases) page and run **Extensions: Install from VSIX...** in VS Code, or `code --install-extension openboard-<version>.vsix`. The release lists its SHA-256, which matches the package on both marketplaces.
+Download `openboard-<version>.vsix` from the [GitHub releases](https://github.com/baebranch/openboard/releases) page and run **Extensions: Install from VSIX...** in VS Code, or `code --install-extension openboard-<version>.vsix`. The release lists its SHA-256, which matches the package on both marketplaces.
 
 ## Contributing and security
 

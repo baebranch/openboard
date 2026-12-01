@@ -20,7 +20,8 @@ export default defineConfig({
     environment: 'node',
     // Builds dist/validators.js once before the run (the host tests load it like the extension does).
     globalSetup: ['test/helpers/global-setup.ts'],
-    setupFiles: ['test/helpers/fast-check-setup.ts'],
+    // Node hosts install the QuickJS wasm loader; tests run as one.
+    setupFiles: ['test/helpers/fast-check-setup.ts', 'src/codemode/wasm-node.ts'],
     // More workers than this crashed intermittently on Windows (out of memory in the worker pool).
     maxWorkers: 4,
   },

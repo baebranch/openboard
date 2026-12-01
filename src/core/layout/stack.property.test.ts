@@ -53,10 +53,10 @@ describe('Property 26: Layout_Pass placement algebra', () => {
 
         const main = (k: StackChildInput) => (h ? k.width : k.height);
         const cross = (k: StackChildInput) => (h ? k.height : k.width);
-        const center = (k: StackChildInput) => (h ? k.x + k.width / 2 : k.y + k.height / 2);
+        const lead = (k: StackChildInput) => (h ? k.x : k.y);
         const ordered = laid
           .map((k, i) => ({ k, i }))
-          .sort((a, b) => center(a.k) - center(b.k) || a.i - b.i)
+          .sort((a, b) => lead(a.k) - lead(b.k) || a.i - b.i)
           .map((e) => e.k);
 
         const innerMain = h ? f.width - left - right : f.height - top - bottom;

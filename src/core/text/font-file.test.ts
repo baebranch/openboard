@@ -73,7 +73,7 @@ describe('readFontFile', () => {
     const png = readFontFile(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
     expect(!png.ok && png.error).toContain('not a font file');
     const noDecoder = readFontFile(file('inter', 'inter-latin-400-normal.woff2'));
-    expect(!noDecoder.ok && noDecoder.error).toContain('not available');
+    expect(!noDecoder.ok && noDecoder.error).toContain('WOFF2 files are not supported here');
     const truncated = readFontFile(file('inter', 'inter-latin-400-normal.woff').subarray(0, 200), decoders);
     expect(truncated.ok).toBe(false);
   });
