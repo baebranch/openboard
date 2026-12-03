@@ -233,6 +233,30 @@
   pointer-events: none;
 }
 
+/*
+ * Effects-lite. Canvas.tsx adds .ob-fx-zoom to the canvas while the zoom changes and .ob-fx-edit while a
+ * drag, resize or rotate previews. Both repaint nodes every frame, which is where shadows, blurs, backdrop
+ * blur and blend modes cost the most, so they are dropped until the gesture ends. .ob-fx-edit only affects
+ * the nodes being edited. Rules match the renderer's output by attribute and never change it, so exports
+ * are untouched.
+ */
+:is(.ob-canvas.ob-fx-zoom, .ob-canvas.ob-fx-edit .react-flow__node:is(.selected, .dragging)) :is(.ob-node-backdrop) {
+  display: none;
+}
+:is(.ob-canvas.ob-fx-zoom, .ob-canvas.ob-fx-edit .react-flow__node:is(.selected, .dragging)) [filter^='url(#shd-'] {
+  display: none;
+}
+:is(.ob-canvas.ob-fx-zoom, .ob-canvas.ob-fx-edit .react-flow__node:is(.selected, .dragging)) [filter^='url(#lblur-'] {
+  filter: none;
+}
+:is(.ob-canvas.ob-fx-zoom, .ob-canvas.ob-fx-edit .react-flow__node:is(.selected, .dragging)) .ob-node-svg [style*='mix-blend-mode'] {
+  mix-blend-mode: normal !important;
+}
+.ob-canvas.ob-fx-zoom .react-flow__node,
+.ob-canvas.ob-fx-edit .react-flow__node:is(.selected, .dragging) {
+  mix-blend-mode: normal !important;
+}
+
 /* Effects: one shadow or gradient stop per block; hex text with a swatch beside it. */
 .ob-prop-effect-item {
   display: flex;

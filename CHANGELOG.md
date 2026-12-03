@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
+The first major release. OpenBoard is an infinite canvas for whiteboards, flowcharts, UI and mobile mockups, flyers and slide decks, with a design system, auto layout, export to PNG, SVG, JPEG, WebP and PDF, and five agent tools for AI. From here on the project follows semantic versioning: `.openboard` files written by any 1.x release open in every later 1.x release, and the five agent tools (`openboard_workspaces`, `openboard_read_skill`, `openboard_execute`, `openboard_call`, `openboard_save`) only gain features within 1.x. Boards from 0.x open unchanged.
+
+### Added
+
+- Demo samples: the **Samples** menu in the web demo toolbar loads a dashboard, a mobile app (three phone screens), an A4 flyer, a flowchart with sticky notes and a three-slide deck. Each is built through the same tool calls an agent makes. `demo/?sample=<dashboard|mobile|flyer|flow|deck>` opens a first visit on that sample.
+- Website and README: an animated tour of the use cases (light and dark GIFs), a **Use cases** section with mobile app, flyer, dashboard and presentation screenshots, and `scripts/capture-site-assets.mjs` to retake them.
+
+### Changed
+
+- The extension description, README and marketplace keywords now describe OpenBoard as whiteboards, flowcharts and UI mockups with design systems and AI agent tools, not only a whiteboard. The Open With name of the editor is now "OpenBoard", and the extension is also listed in the AI category.
+- Canvas performance on large boards with many effects:
+  - Panning no longer rebuilds every node on every frame: the canvas projects the view plus a wider margin and rebuilds only when the view leaves it. Nodes and edges that did not change are reused, so they are not re-rendered.
+  - The minimap no longer rebuilds its rectangles while panning, hovering or dragging.
+  - Shadows, layer blur, background blur and blend modes are switched off while zooming, and on the elements being dragged, resized or rotated, and come back when the gesture ends. Exports are unaffected.
+
 ## [0.2.0] - 2026-11-30
 
 Design quality for mockups, especially ones built by AI agents: visual effects, real typography and bundled fonts, a design system (styles, token bindings, UI components), richer auto layout, and agent tools to preview, diff and lint a design. Plus a website with a live demo of the editor that runs in the browser.
@@ -138,7 +155,8 @@ Two results are over budget in some runs and only pass because of the 3x toleran
 - Exported `{ list, describe, invoke }` API and the `openboard.invokeTool` command.
 - JSON Schema validation for `*.openboard` files.
 
-[Unreleased]: https://github.com/baebranch/openboard/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/baebranch/openboard/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/baebranch/openboard/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/baebranch/openboard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/baebranch/openboard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/baebranch/openboard/releases/tag/v0.1.0

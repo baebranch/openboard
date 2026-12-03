@@ -1,7 +1,7 @@
 {
   "name": "openboard",
   "displayName": "%openboard.displayName%",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "publisher": "baebranch",
   "description": "%openboard.description%",
@@ -16,12 +16,28 @@
   "homepage": "https://baebranch.github.io/openboard/",
   "categories": [
     "Visualization",
+    "AI",
     "Other"
   ],
   "keywords": [
     "whiteboard",
+    "flowchart",
     "diagram",
+    "mockup",
+    "wireframe",
+    "ui design",
+    "prototype",
+    "design system",
+    "design tokens",
+    "auto layout",
+    "mermaid",
+    "infinite canvas",
     "canvas",
+    "sticky notes",
+    "presentation",
+    "svg",
+    "mcp",
+    "ai agent",
     "language model tools"
   ],
   "engines": {

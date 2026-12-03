@@ -24,6 +24,7 @@
         <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="28" height="28" /> OpenBoard</a>
         <nav aria-label="Site">
           <a href="#features">Features</a>
+          <a href="#use-cases">Use cases</a>
           <a href="#agents">AI agents</a>
           <a href="#open-source">Open source</a>
           <a href="#install">Install</a>
@@ -49,22 +50,26 @@
           </p>
           <div class="cta">
             <a class="button primary" href="demo/">Try the live demo</a>
-            <a class="button" href="https://marketplace.visualstudio.com/items?itemName=baebranch.openboard">Install for VS Code</a>
+            <a class="button" href="https://marketplace.visualstudio.com/items?itemName=baebranch.openboard">Install from VS Marketplace</a>
+            <a class="button" href="https://open-vsx.org/extension/baebranch/openboard">Install from Open VSX</a>
           </div>
           <p class="note">The demo runs entirely in your browser. Nothing you draw leaves the tab.</p>
 
           <figure class="shot">
             <div class="shot-bar" aria-hidden="true">
-              <span class="shot-tab"><img src="assets/logo.svg" alt="" width="14" height="14" /> dashboard.openboard</span>
+              <span class="shot-tab"><img src="assets/logo.svg" alt="" width="14" height="14" /> OpenBoard</span>
             </div>
+            <!-- An animated tour of the use cases; people who ask for less motion get the still dashboard shot. -->
             <picture>
-              <source srcset="assets/shot-dashboard-dark.png" media="(prefers-color-scheme: dark)" />
+              <source srcset="assets/shot-dashboard-dark.png" media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" />
+              <source srcset="assets/shot-dashboard-light.png" media="(prefers-reduced-motion: reduce)" />
+              <source srcset="assets/tour-dark.gif" media="(prefers-color-scheme: dark)" />
               <img
                 class="frame"
-                src="assets/shot-dashboard-light.png"
-                width="2160"
-                height="1350"
-                alt="The OpenBoard editor: a dashboard mockup with a navbar, stat cards and a table on the canvas, the tool palette on the left, the properties panel showing auto layout settings on the right, and the minimap with zoom controls in the corner."
+                src="assets/tour-light.gif"
+                width="1200"
+                height="750"
+                alt="A tour of what OpenBoard makes: a dashboard mockup, mobile app screens, an event flyer, a flowchart with sticky notes and a slide in presentation mode."
               />
             </picture>
           </figure>
@@ -159,7 +164,76 @@
         </div>
       </section>
 
-      <section id="agents" class="section alt">
+      <section id="use-cases" class="section alt">
+        <div class="wrap">
+          <p class="kicker">Use cases</p>
+          <h2>Mockups, flyers and slides, not only whiteboards</h2>
+          <p class="section-lede">
+            The same canvas, effects and fonts cover app screens, print pieces and presentations. Every example below is a board you can open
+            from the <a href="demo/">live demo</a>.
+          </p>
+          <div class="gallery">
+            <figure class="shot">
+              <picture>
+                <source srcset="assets/shot-mobile-dark.png" media="(prefers-color-scheme: dark)" />
+                <img
+                  class="frame"
+                  src="assets/shot-mobile-light.png"
+                  width="2160"
+                  height="1350"
+                  loading="lazy"
+                  alt="Three phone screens of a fitness app side by side: Home with a gradient daily goal card, Activity with a bar chart, and Profile with settings toggles."
+                />
+              </picture>
+              <figcaption><strong>Mobile app mockups.</strong> Phone screens from auto layout, tokens and ready-made components, in light and dark.</figcaption>
+            </figure>
+            <figure class="shot">
+              <picture>
+                <source srcset="assets/shot-flyer-dark.png" media="(prefers-color-scheme: dark)" />
+                <img
+                  class="frame"
+                  src="assets/shot-flyer-light.png"
+                  width="2160"
+                  height="1350"
+                  loading="lazy"
+                  alt="An A4 event flyer for a night market with a gradient background, glowing blurred shapes, gradient headline type and a frosted glass details card, next to a brief, a color palette and a type specimen."
+                />
+              </picture>
+              <figcaption><strong>Flyers and print layouts.</strong> Gradients, blur, frosted glass and bundled fonts, exported as PNG, SVG or PDF.</figcaption>
+            </figure>
+            <figure class="shot">
+              <picture>
+                <source srcset="assets/shot-dashboard-dark.png" media="(prefers-color-scheme: dark)" />
+                <img
+                  class="frame"
+                  src="assets/shot-dashboard-light.png"
+                  width="2160"
+                  height="1350"
+                  loading="lazy"
+                  alt="A dashboard mockup with a navbar, stat cards and a table, with the properties panel showing auto layout settings."
+                />
+              </picture>
+              <figcaption><strong>Web and dashboard UI.</strong> Navbars, cards and tables with tokens, so one change restyles every screen.</figcaption>
+            </figure>
+            <figure class="shot">
+              <picture>
+                <source srcset="assets/shot-present-dark.png" media="(prefers-color-scheme: dark)" />
+                <img
+                  class="frame"
+                  src="assets/shot-present-light.png"
+                  width="2160"
+                  height="1350"
+                  loading="lazy"
+                  alt="Presentation mode showing the title slide of a product review deck full screen, with slide controls at the bottom."
+                />
+              </picture>
+              <figcaption><strong>Slides and presentations.</strong> Every top-level frame is a slide: present it full screen or export a multi-page PDF.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="agents" class="section">
         <div class="wrap two">
           <div>
             <p class="kicker">AI agents</p>
@@ -194,7 +268,7 @@ return findings.length;</code></pre>
         </div>
       </section>
 
-      <section id="open-source" class="section">
+      <section id="open-source" class="section alt">
         <div class="wrap">
           <p class="kicker">Free and open source</p>
           <h2>Free, open source, and part of your repo</h2>
@@ -236,7 +310,7 @@ return findings.length;</code></pre>
         </div>
       </section>
 
-      <section id="webmcp" class="section alt">
+      <section id="webmcp" class="section">
         <div class="wrap two">
           <div>
             <p class="kicker">WebMCP</p>
@@ -265,8 +339,8 @@ return findings.length;</code></pre>
           <h2>Start drawing in your editor</h2>
           <p>OpenBoard works in VS Code 1.90 and later, and in compatible editors such as VSCodium and Cursor. Free, now and later.</p>
           <div class="cta">
-            <a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=baebranch.openboard">Visual Studio Marketplace</a>
-            <a class="button" href="https://open-vsx.org/extension/baebranch/openboard">Open VSX</a>
+            <a class="button primary" href="https://marketplace.visualstudio.com/items?itemName=baebranch.openboard">Install from VS Marketplace</a>
+            <a class="button primary" href="https://open-vsx.org/extension/baebranch/openboard">Install from Open VSX</a>
             <a class="button" href="https://github.com/baebranch/openboard/releases">Download a .vsix</a>
           </div>
           <p class="small">Or from the command line: <code>code --install-extension baebranch.openboard</code></p>

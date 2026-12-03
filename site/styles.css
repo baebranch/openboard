@@ -405,6 +405,19 @@ h3 {
   height: 20px;
 }
 
+/* Use cases: two columns of product shots with a caption each. */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.gallery .shot {
+  box-shadow: var(--shadow);
+}
+.gallery figcaption strong {
+  color: var(--fg);
+}
+
 .two {
   display: grid;
   grid-template-columns: 1.05fr 1fr;
@@ -534,6 +547,7 @@ h3 {
 @media (max-width: 900px) {
   .bento,
   .pillars,
+  .gallery,
   .two {
     grid-template-columns: minmax(0, 1fr);
   }

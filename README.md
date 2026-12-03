@@ -1,22 +1,45 @@
-# OpenBoard
+# OpenBoard: whiteboards, flowcharts and UI mockups in your editor
 
-An infinite-canvas whiteboard that opens `*.openboard` files as a custom editor in VS Code and compatible hosts (VSCodium, Cursor, and others). Boards are plain JSON, so they diff, merge and live in source control. Free and open source (MIT). [Try the live demo](https://baebranch.github.io/openboard/demo/).
+OpenBoard is an infinite canvas inside VS Code and compatible editors (VSCodium, Cursor, Kiro and others) for sketching ideas, drawing diagrams and flowcharts, and designing polished app and web screens, all on the same board. Every board is a plain `.openboard` JSON file that diffs, merges and lives in source control next to your code. Build boards yourself or let your AI agent build them. Free and open source (MIT). [Try the live demo](https://baebranch.github.io/openboard/demo/).
 
-![The OpenBoard editor: a dashboard mockup on the canvas with the tool palette, the properties panel showing auto layout settings, and the minimap](site/assets/shot-dashboard-light.png)
+![A tour of OpenBoard: a dashboard mockup, mobile app screens, an event flyer, a flowchart with sticky notes and a slide in presentation mode](site/assets/tour-light.gif)
+
+## What you can make
+
+- **UI mockups and app screens.** Shadows, gradients, background blur, real typography with bundled fonts, icons, device frames, ready-made UI components and auto layout, so a mockup looks like the finished screen.
+- **Design systems.** Color and number tokens with light and dark values, named text, effect and color styles, and reusable components with instances and per-instance overrides.
+- **Flowcharts and diagrams.** Flow shapes, connectors that follow their ends, automatic layout, and Mermaid flowchart import.
+- **Whiteboards and brainstorms.** Sticky notes, freehand ink, shapes, text and images on an infinite canvas with snapping, grid and minimap.
+- **Slides and handoff.** Every top-level frame is a slide: present them full screen, or export to PNG, SVG, JPEG, WebP or a multi-page PDF.
+- **Designs drafted by AI agents.** Agents get tokenized UI components, previews that report what changed, and design lint checks, so first drafts come out clean.
+
+![Three phone screens of a fitness app side by side: Home with a gradient daily goal card, Activity with a bar chart, and Profile with settings toggles](site/assets/shot-mobile-light.png)
+
+![An A4 event flyer with a gradient background, blurred glows, gradient headline type and a frosted glass details card, next to a brief, a color palette and a type specimen](site/assets/shot-flyer-light.png)
+
+![A dashboard mockup with a navbar, stat cards and a table on the canvas, the tool palette, the properties panel showing auto layout settings, and the minimap](site/assets/shot-dashboard-light.png)
+
+![A sign-up flowchart imported from Mermaid with three coloured sticky notes below it, one of them selected with its properties shown](site/assets/shot-flow-light.png)
+
+![Presentation mode showing the title slide of a product review deck full screen, with slide controls at the bottom](site/assets/shot-present-light.png)
 
 ## Features
 
-- Shapes (rectangle, ellipse, diamond), lines, arrows with connectors, freehand ink, rich text, images, frames and sticky notes.
-- Undo/redo, grouping, alignment, z-order, snapping, grid and minimap.
-- Mockup design: shadows, gradients, blur, rich typography with bundled fonts, design tokens and named styles, reusable components with instances and overrides, auto layout with wrap and grids, ready-made UI components, device frames and icons (see [Mockup design](#mockup-design)).
-- Auto layout for flow diagrams, Mermaid flowchart import, and a reusable component library.
-- Export to PNG, SVG, JPEG, WebP and PDF (PNG can embed the board so it can be re-imported).
-- Agent tools: every board operation is available to language models and other extensions.
-- Fully offline: no network access, telemetry or remote content. The optional MCP channel is local only (named pipe or Unix socket, never a TCP port).
+- **Canvas and drawing.** Rectangles, ellipses, diamonds, lines, arrows with connectors, freehand ink, rich text, images, frames, sticky notes and 167 icons. Undo and redo, grouping, alignment, z-order, snapping, grid, minimap and zoom controls, plus layers, slides and components panels.
+- **Visual design.** Drop and inner shadows, linear, radial and angular gradients, layer and background blur, blend modes, per-corner radius, inside, center or outside strokes, per-side borders, and image fills.
+- **Typography.** Inter, Roboto, Open Sans and Poppins are bundled and embedded in exports, your own TTF, OTF or WOFF files can be added to a board, and text supports letter spacing, line height, case, max lines, mixed runs and gradient text.
+- **Auto layout.** Row, column, wrapping and grid layouts with gap, padding, alignment, `fixed`, `hug` and `fill` sizing, min and max sizes and constraints. Frames reflow when you resize them.
+- **Components and tokens.** Masters and instances with overrides, a built-in UI kit, device frames for phones, tablets, browsers and desktop, color and font tokens, number tokens bound to radius, stroke and opacity, and named styles.
+- **Diagrams.** Automatic layout for flow diagrams, Mermaid flowchart import, and a reusable library for saving and placing your own components.
+- **Export and present.** PNG, SVG, JPEG, WebP and PDF come from the same renderer as the canvas (PNG can embed the board so it can be re-imported). Presentation mode steps through your slides.
+- **Built for AI agents.** Five small tools give any agent the full editor, over VS Code language model tools, a local MCP server, and WebMCP in the browser. See [Agent tools](#agent-tools).
+- **Private by design.** Fully offline: no telemetry or remote content, and fonts and icons ship with the extension. The optional MCP channel is local only (named pipe or Unix socket, never a TCP port).
+
+Details for the design features are in [Mockup design](#mockup-design).
 
 ## Live demo
 
-Try OpenBoard in your browser at **[baebranch.github.io/openboard](https://baebranch.github.io/openboard/)**. The demo is the same editor and agent tool registry running entirely in the page: boards autosave to the browser's local storage, **Save** downloads a `.openboard` file, and nothing is sent anywhere. In a browser with [WebMCP](https://developer.chrome.com/docs/ai/webmcp) (`document.modelContext`), the five agent tools are registered with the page, so the browser's AI agent can build boards there; scripts and destructive actions ask first. Font upload in the demo accepts TTF, OTF and WOFF (not WOFF2).
+Try OpenBoard in your browser at **[baebranch.github.io/openboard](https://baebranch.github.io/openboard/)**. The **Samples** menu in the demo toolbar loads a dashboard, a mobile app, a flyer, a flowchart with notes and a slide deck, each built through the same tools an agent uses. The demo is the same editor and agent tool registry running entirely in the page: boards autosave to the browser's local storage, **Save** downloads a `.openboard` file, and nothing is sent anywhere. In a browser with [WebMCP](https://developer.chrome.com/docs/ai/webmcp) (`document.modelContext`), the five agent tools are registered with the page, so the browser's AI agent can build boards there; scripts and destructive actions ask first. Font upload in the demo accepts TTF, OTF and WOFF (not WOFF2).
 
 ## Usage
 

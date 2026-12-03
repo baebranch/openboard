@@ -343,6 +343,16 @@ describe('Feature: mockup-design-features, Property 5: Cross-surface validation 
           set: { [spec.name]: value },
         })) as { error?: { code?: string } };
 
+        // A null entry inside `bindings` / `styleRefs` is, by design, "remove this entry" in element.update (the skill
+        // documents `{ bindings: { cornerRadius: null } }`), while it is not a storable value: create must reject it, and
+        // update may accept it. The generator reaches this through a mutated member, so the two are not compared here.
+        if (supported && BOARD_DEPENDENT.has(spec.name) && isPlainObject(value) && Object.values(value as object).some((v) => v === null)) {
+          tally.rejected++;
+          expect(createRes.error, 'create must reject a null entry').toBeDefined();
+          expect(created.model.getDocument()).toBe(before0);
+          return;
+        }
+
         // Create and update agree with each other, and a rejection leaves the document untouched (Req 4.6, 4.8).
         const toolOk = createRes.error === undefined;
         expect(updateRes.error === undefined, `create/update disagree: ${JSON.stringify([createRes.error, updateRes.error])}`).toBe(toolOk);

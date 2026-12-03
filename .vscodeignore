@@ -22,6 +22,7 @@ vitest.perf.config.mts
 docs/**
 site/**
 dist-site/**
+temp/**
 *.vsix
 diff.md
 scratch-*
