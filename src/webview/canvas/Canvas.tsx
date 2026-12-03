@@ -15,9 +15,9 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from '@xyflow/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { center, rotatedBounds, unionBounds } from '../../core/model/geometry';
-import type { BoardDocument, Bounds, ElementId, Point, Viewport } from '../../core/model/types';
+import type { BoardDocument, Bounds, Element as BoardElement, ElementId, Point, Viewport } from '../../core/model/types';
 import { eraseIntersecting, type StrokePoint } from '../../core/freehand';
 import { hitTest, isClippedAt, marqueeBounds, marqueeSelect } from '../../core/selection';
 import { snapToAlignment, snapToGrid, type SnapGuide } from '../../core/snap';
@@ -57,7 +57,7 @@ import {
 } from './gestures';
 import { EditingLayer } from '../editing/EditingLayer';
 import { editingStore } from '../editing/editingStore';
-import { toReactFlow, type ElementPreview, type ObEdge, type ObNode } from './project';
+import { PROJECTION_MARGIN, projectionCovers, toReactFlow, type ElementPreview, type ObEdge, type ObNode, type ViewportBounds } from './project';
 import { debounce, emitViewCommand, onFocusBounds, onHostViewport, onViewCommand } from './viewportBus';
 import { t } from '../i18n/t';
 import { Icon } from '../icons';
@@ -68,6 +68,11 @@ export const MAX_ZOOM = 8;
 const VIEWPORT_POST_DEBOUNCE_MS = 250;
 const PREVIEW_FAILSAFE_MS = 1500;
 const DEFAULT_GRID = 20;
+/** Container classes that switch expensive effects off (see canvas.css): while zooming, and while a gesture previews. */
+const FX_ZOOM_CLASS = 'ob-fx-zoom';
+const FX_EDIT_CLASS = 'ob-fx-edit';
+/** How long after the last zoom change the effects come back. */
+const FX_SETTLE_MS = 160;
 /** Most per-element selection outlines drawn at once. */
 const MAX_SELECTION_OUTLINES = 500;
 
@@ -172,7 +177,19 @@ function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: Inner
     [],
   );
   const raf = useRef(0);
+  // Effects-lite while zooming: a zoom re-rasterizes every visible node at the new scale each frame, so
+  // blurs, shadows, backdrop blur and blend modes are switched off (canvas.css) until the zoom settles.
+  // A pan only translates already painted content, so it keeps its effects. The class is toggled on the
+  // DOM directly: a React state change would re-render the canvas for a purely visual switch.
+  const lastZoom = useRef(vpRef.current.zoom);
+  const fxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const commitViewport = useCallback((v: Viewport) => {
+    if (v.zoom !== lastZoom.current) {
+      lastZoom.current = v.zoom;
+      containerRef.current?.classList.add(FX_ZOOM_CLASS);
+      clearTimeout(fxTimer.current);
+      fxTimer.current = setTimeout(() => containerRef.current?.classList.remove(FX_ZOOM_CLASS), FX_SETTLE_MS);
+    }
     vpRef.current = { x: v.x, y: v.y, zoom: v.zoom };
     if (!raf.current) {
       raf.current = requestAnimationFrame(() => {
@@ -237,6 +254,13 @@ function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: Inner
     [rf, applyViewport],
   );
   const fitAll = useCallback(() => emitViewCommand('zoomToFit'), []);
+  const navigateTo = useCallback(
+    (v: Viewport) => {
+      void rf.setViewport(v);
+      applyViewport({ ...v });
+    },
+    [rf, applyViewport],
+  );
 
   // "Go to master" (component panel): fit the given bounds in view; not a document edit.
   useEffect(
@@ -287,6 +311,11 @@ function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: Inner
   // --- previews -----------------------------------------------------------------------------------
   // The host's ack/patch replaces the document; optimistic previews are then obsolete.
   useEffect(() => setPreviews(EMPTY_PREVIEWS), [doc]);
+  // Drag, resize and rotate previews rebuild the moving nodes every move: drop their effects meanwhile.
+  useEffect(() => {
+    containerRef.current?.classList.toggle(FX_EDIT_CLASS, previews.size > 0);
+  }, [previews]);
+  useEffect(() => () => clearTimeout(fxTimer.current), []);
   const holdPreviews = useCallback((next: ReadonlyMap<string, ElementPreview>) => {
     setPreviews(next);
     setTimeout(() => setPreviews((cur) => (cur === next ? EMPTY_PREVIEWS : cur)), PREVIEW_FAILSAFE_MS);
@@ -303,9 +332,16 @@ function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: Inner
   // --- projection ---------------------------------------------------------------------------------
   const selectionSet = useMemo(() => new Set(selection), [selection]);
   const byId = useMemo(() => new Map(doc.elements.map((e) => [e.id, e])), [doc.elements]);
+  // The projection is built around a wider margin than is shown and kept while the view stays inside it,
+  // so panning and zooming in do not rebuild every node on every frame.
+  const projView = useRef<ViewportBounds>({ viewport: vp, screen: size, margin: PROJECTION_MARGIN });
+  if (!projectionCovers(projView.current, { viewport: vp, screen: size })) {
+    projView.current = { viewport: vp, screen: size, margin: PROJECTION_MARGIN };
+  }
+  const projected = projView.current;
   const projection = useMemo(
-    () => toReactFlow(doc, { viewport: vp, screen: size }, { selection: selectionSet, previews }),
-    [doc, vp, size, selectionSet, previews],
+    () => toReactFlow(doc, projected, { selection: selectionSet, previews }),
+    [doc, projected, selectionSet, previews],
   );
 
   // Drop selected ids that no longer exist; report the selection to the host.
@@ -755,7 +791,7 @@ function CanvasInner({ doc, gridSpacing, showConnectionPoints, readOnly }: Inner
 
       <EditingLayer doc={doc} vp={vp} readOnly={readOnly} selection={selection} containerRef={containerRef} toBoard={toBoard} />
 
-      {showMinimap && <Minimap doc={doc} vp={vp} size={size} onNavigate={(v) => { void rf.setViewport(v); applyViewport({ ...v }); }} />}
+      {showMinimap && <Minimap elements={doc.elements} vp={vp} size={size} onNavigate={navigateTo} />}
       <ZoomControls zoom={vp.zoom} besideMinimap={showMinimap} onZoom={zoomTo} onFit={fitAll} />
     </div>
   );
@@ -855,22 +891,25 @@ function SelectionBox({ bounds, vp, onResize, onRotate }: SelectionBoxProps) {
 const MINIMAP = { width: 200, height: 140, pad: 40 };
 
 interface MinimapProps {
-  doc: BoardDocument;
+  elements: readonly BoardElement[];
   vp: Viewport;
   size: { width: number; height: number };
   onNavigate(v: Viewport): void;
 }
 
 /** Minimap of ALL elements (not only the rendered ones) with the current viewport outlined (Req 3.12). */
-function Minimap({ doc, vp, size, onNavigate }: MinimapProps) {
-  const rects = useMemo(() => doc.elements.filter((e) => e.type !== 'edge'), [doc.elements]);
+const Minimap = memo(function Minimap({ elements, vp, size, onNavigate }: MinimapProps) {
+  // Only the viewport outline changes while panning, so the element rectangles and their union are
+  // computed (and rendered, see MinimapRects) once per edit rather than once per frame.
+  const rects = useMemo(() => elements.filter((e) => e.type !== 'edge'), [elements]);
+  const content = useMemo(() => unionBounds(rects.map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }))), [rects]);
   const view: Bounds = {
     x: -vp.x / vp.zoom,
     y: -vp.y / vp.zoom,
     width: size.width / vp.zoom,
     height: size.height / vp.zoom,
   };
-  const all = unionBounds([...rects.map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })), view]) ?? view;
+  const all = unionBounds(content ? [content, view] : [view]) ?? view;
   const vb = { x: all.x - MINIMAP.pad, y: all.y - MINIMAP.pad, width: all.width + 2 * MINIMAP.pad, height: all.height + 2 * MINIMAP.pad };
   const onClick = (e: React.MouseEvent<SVGSVGElement>): void => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -891,10 +930,19 @@ function Minimap({ doc, vp, size, onNavigate }: MinimapProps) {
       aria-label="Minimap"
       onClick={onClick}
     >
-      {rects.map((r) => (
-        <rect key={r.id} className="ob-minimap-el" x={r.x} y={r.y} width={r.width} height={r.height} />
-      ))}
+      <MinimapRects rects={rects} />
       <rect className="ob-minimap-view" x={view.x} y={view.y} width={view.width} height={view.height} vectorEffect="non-scaling-stroke" />
     </svg>
   );
-}
+});
+
+/** One rectangle per element; memoized on the element list so a pan or hover never rebuilds them. */
+const MinimapRects = memo(function MinimapRects({ rects }: { rects: readonly BoardElement[] }) {
+  return (
+    <>
+      {rects.map((r) => (
+        <rect key={r.id} className="ob-minimap-el" x={r.x} y={r.y} width={r.width} height={r.height} />
+      ))}
+    </>
+  );
+});

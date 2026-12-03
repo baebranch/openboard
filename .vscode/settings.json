@@ -1,1 +1,3 @@
-{}
+{
+  "vitest.configSearchPatternExclude": "{**/node_modules/**,**/.*/**,**/vitest.perf.config.*,*.d.ts}"
+}

@@ -39,6 +39,26 @@
   background: transparent;
   cursor: pointer;
 }
+.demo-samples {
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.demo-samples:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.demo-samples option {
+  color: initial;
+}
+.demo-samples:focus-visible {
+  outline: 2px solid var(--ob-focus, #007fd4);
+  outline-offset: 1px;
+}
 .demo-bar button:hover:not(:disabled) {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }

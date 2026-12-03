@@ -23,7 +23,7 @@ import '../webview/app.css';
 import { mountDemoBar } from './demo-bar';
 import { WebHost } from './host';
 import { fetchSiteAsset } from './site-asset';
-import { buildSampleBoard } from './sample';
+import { DEFAULT_SAMPLE, SAMPLES, findSample } from './samples';
 import { findModelContext, registerWebMcpTools } from './webmcp';
 
 const STORAGE_KEY = 'openboard.demo.board';
@@ -148,10 +148,13 @@ const bar = mountDemoBar({
     localStorage.setItem(THEME_KEY, theme);
     applyTheme();
   },
-  loadSample: () => {
+  samples: SAMPLES,
+  loadSample: (id) => {
+    const sample = findSample(id);
+    if (!sample) return;
     host.newBoard();
     void host
-      .seed(buildSampleBoard)
+      .seed(sample.build)
       .then(fitAfterRender)
       .catch((e: unknown) => store.addNotice('warn', `The sample board could not be built: ${String(e)}`));
   },
@@ -160,8 +163,10 @@ const bar = mountDemoBar({
 
 messaging.ready();
 if (saved === undefined) {
+  // `?sample=<id>` opens a first-time visit on that sample (a link to a use case); the default is the dashboard.
+  const first = findSample(new URLSearchParams(location.search).get('sample')) ?? findSample(DEFAULT_SAMPLE)!;
   void host
-    .seed(buildSampleBoard)
+    .seed(first.build)
     .then(fitAfterRender)
     .catch((e: unknown) => console.warn('sample board:', e));
 }

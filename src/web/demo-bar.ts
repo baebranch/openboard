@@ -1,6 +1,6 @@
 /**
  * The demo's own toolbar (plain DOM, outside the editor UI): a link back to the site, New, Open, Save,
- * Sample, Undo, Redo, theme and the WebMCP status. In VS Code these are IDE features.
+ * the samples menu, Undo, Redo, theme and the WebMCP status. In VS Code these are IDE features.
  */
 import type { WebHost } from './host';
 
@@ -8,7 +8,9 @@ export interface DemoBarOptions {
   host: WebHost;
   theme(): 'light' | 'dark';
   toggleTheme(): void;
-  loadSample(): void;
+  /** The samples offered in the toolbar. */
+  samples: ReadonlyArray<{ id: string; label: string }>;
+  loadSample(id: string): void;
   /** True when the browser exposes WebMCP (`document.modelContext`). */
   webMcp: boolean;
 }
@@ -57,6 +59,21 @@ export function mountDemoBar(o: DemoBarOptions): DemoBar {
 
   const confirmDiscard = (): boolean => !o.host.isDirty || window.confirm('Replace the current board? Unsaved changes are lost (download it first with Save).');
 
+  // A menu of ready-made boards, one per use case; choosing one replaces the current board.
+  const samples = document.createElement('select');
+  samples.className = 'demo-samples';
+  samples.title = 'Load a sample board';
+  samples.setAttribute('aria-label', 'Load a sample board');
+  const prompt = document.createElement('option');
+  prompt.value = '';
+  prompt.textContent = 'Samples';
+  samples.append(prompt, ...o.samples.map((s) => Object.assign(document.createElement('option'), { value: s.id, textContent: s.label })));
+  samples.addEventListener('change', () => {
+    const id = samples.value;
+    samples.value = '';
+    if (id !== '' && confirmDiscard()) o.loadSample(id);
+  });
+
   const undo = button('Undo', 'Undo (Ctrl+Z)', () => o.host.undo());
   const redo = button('Redo', 'Redo (Ctrl+Shift+Z)', () => o.host.redo());
   const save = button('Save', 'Download the board as a .openboard file (Ctrl+S)', () => o.host.save());
@@ -78,9 +95,7 @@ export function mountDemoBar(o: DemoBarOptions): DemoBar {
       if (confirmDiscard()) file.click();
     }),
     save,
-    button('Sample', 'Load the sample dashboard', () => {
-      if (confirmDiscard()) o.loadSample();
-    }),
+    samples,
     undo,
     redo,
     theme,

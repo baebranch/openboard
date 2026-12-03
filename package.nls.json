@@ -1,6 +1,6 @@
 {
   "openboard.displayName": "OpenBoard",
-  "openboard.description": "Whiteboard custom editor for VS Code-compatible hosts",
+  "openboard.description": "Whiteboards, flowcharts and UI mockups on an infinite canvas in your editor. Auto layout, design tokens, components, export and AI agent tools. Free and open source.",
   "openboard.command.newBoard.title": "OpenBoard: New Board",
   "openboard.command.exportBoard.title": "OpenBoard: Export Board",
   "openboard.command.zoomToFit.title": "OpenBoard: Zoom to Fit",
@@ -9,7 +9,7 @@
   "openboard.command.openAsText.title": "OpenBoard: Open as Text",
   "openboard.command.copyMcpConfig.title": "OpenBoard: Copy MCP Server Config",
   "openboard.config.mcp.enabled": "Open the local MCP channel for this window so agents (via the OpenBoard MCP server) can use OpenBoard tools. Local named pipe / Unix socket only; never a network port.",
-  "openboard.customEditor.displayName": "OpenBoard Whiteboard",
+  "openboard.customEditor.displayName": "OpenBoard",
   "openboard.language.name": "OpenBoard",
   "openboard.config.title": "OpenBoard",
   "openboard.config.defaultExportScale": "Default pixel scale (1 to 4) used when exporting a board to a raster image.",

@@ -7,7 +7,7 @@ import type { Node, Edge } from '@xyflow/react';
 import { rotatedBounds, unionBounds } from '../../core/model/geometry';
 import type { Asset, BoardDocument, BoardSettings, Bounds, Element, EdgeElement, FreehandPoint, Viewport } from '../../core/model/types';
 import { backdropCandidates, hasTextBackdrop } from '../../core/export/backdrop';
-import { cullToViewport } from '../../core/selection';
+import { CULL_MARGIN, cullRegion, cullToViewport } from '../../core/selection';
 import { scanTokenReferences } from '../../core/tokens/references';
 import type { ActiveMode, TokenCollection } from '../../core/tokens/types';
 
@@ -19,6 +19,25 @@ export interface ScreenSize {
 export interface ViewportBounds {
   viewport: Viewport;
   screen: ScreenSize;
+  /** Culling margin in screen pixels; defaults to `CULL_MARGIN`. */
+  margin?: number;
+}
+
+/**
+ * Margin, in screen pixels, the canvas projects around the view. It is wider than `CULL_MARGIN` so a pan
+ * can move a few hundred pixels before the projection has to be rebuilt (see `projectionCovers`).
+ */
+export const PROJECTION_MARGIN = 768;
+
+/**
+ * True when a projection built for `projected` (with `PROJECTION_MARGIN`) still contains everything
+ * `current` needs, i.e. everything within `CULL_MARGIN` of its view. While it holds, panning and
+ * zooming in need no new projection.
+ */
+export function projectionCovers(projected: ViewportBounds, current: ViewportBounds): boolean {
+  const have = cullRegion(projected.viewport, projected.screen, projected.margin ?? PROJECTION_MARGIN);
+  const need = cullRegion(current.viewport, current.screen, CULL_MARGIN);
+  return need.x >= have.x && need.y >= have.y && need.x + need.width <= have.x + have.width && need.y + need.height <= have.y + have.height;
 }
 
 /** Optimistic, gesture-time overrides for an element's geometry. Never written to the document. */
@@ -66,6 +85,53 @@ function withPreview(el: Element, previews: ProjectOptions['previews']): Element
   return p ? ({ ...el, ...p } as Element) : el;
 }
 
+// Elements are immutable snapshots with stable identity between edits, so per-element results are cached
+// on the object. A projection then costs little for elements that did not change, and ReactFlow and
+// `memo(ElementNode)` can see that an untouched node is the very same object as in the last projection.
+const boundsCache = new WeakMap<Element, Bounds>();
+const tokenRefCache = new WeakMap<Element, boolean>();
+const nodeCache = new WeakMap<Element, ObNode>();
+const edgeCache = new WeakMap<Element, ObEdge>();
+
+function rotatedBoundsOf(el: Element): Bounds {
+  let b = boundsCache.get(el);
+  if (!b) {
+    b = rotatedBounds(el);
+    boundsCache.set(el, b);
+  }
+  return b;
+}
+
+function hasTokenRefs(el: Element): boolean {
+  let has = tokenRefCache.get(el);
+  if (has === undefined) {
+    has = scanTokenReferences(el).length > 0;
+    tokenRefCache.set(el, has);
+  }
+  return has;
+}
+
+function sameElements(a: readonly Element[] | undefined, b: readonly Element[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((x, i) => x === b[i]);
+}
+
+function sameNodeData(a: ElementNodeData, b: ElementNodeData): boolean {
+  return (
+    a.element === b.element &&
+    a.assets === b.assets &&
+    a.tokens === b.tokens &&
+    a.activeMode === b.activeMode &&
+    sameElements(a.clipChain, b.clipChain) &&
+    sameElements(a.backdrop, b.backdrop)
+  );
+}
+
+function sameEdgeData(a: ElementEdgeData, b: ElementEdgeData): boolean {
+  return a.element === b.element && a.tokens === b.tokens && a.activeMode === b.activeMode && sameElements(a.endpoints, b.endpoints);
+}
+
 /**
  * Project the document. When `view` is given, only elements intersecting the viewport expanded by
  * the culling margin are projected (edges are kept when their endpoints' union is visible).
@@ -78,7 +144,7 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
   // Tokens ride along only for elements that reference one, so unrelated nodes keep their data.
   const activeMode = doc.settings?.activeMode;
   const tokensFor = (el: Element): { tokens: TokenCollection; activeMode?: ActiveMode } | undefined =>
-    doc.tokens && scanTokenReferences(el).length > 0 ? { tokens: doc.tokens, ...(activeMode ? { activeMode } : {}) } : undefined;
+    doc.tokens && hasTokenRefs(el) ? { tokens: doc.tokens, ...(activeMode ? { activeMode } : {}) } : undefined;
 
   /** Ancestor chain the renderer needs to clip a node; absent when nothing clips it. */
   const clipData = (el: Element): { clipChain?: readonly Element[] } => {
@@ -102,9 +168,10 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
   };
 
   // What sits behind a node's text, so the renderer can keep it legible on light or dark canvases.
-  const docOrder = doc.elements.map((e) => byId.get(e.id)!);
+  let docOrder: Element[] | undefined; // built on first use: most boards have no text over shapes
   const backdropData = (el: Element, index: number): { backdrop?: readonly Element[] } => {
     if (!hasTextBackdrop(el)) return {};
+    docOrder ??= doc.elements.map((e) => byId.get(e.id)!);
     const found = backdropCandidates(el, docOrder, byId, index);
     return found.length > 0 ? { backdrop: found } : {};
   };
@@ -125,15 +192,15 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
       const a = byId.get(el.sourceId);
       const b = byId.get(el.targetId);
       if (!a || !b || a.type === 'edge' || b.type === 'edge') continue; // dangling edge: not drawn
-      const u = unionBounds([rotatedBounds(a), rotatedBounds(b)]);
+      const u = unionBounds([rotatedBoundsOf(a), rotatedBoundsOf(b)]);
       if (u) edgeEntries.push(entry(el, u));
     } else {
-      nodeEntries.push(entry(el, rotatedBounds(el)));
+      nodeEntries.push(entry(el, rotatedBoundsOf(el)));
     }
   }
 
-  const visibleNodes = view ? cullToViewport(nodeEntries, view.viewport, view.screen) : nodeEntries;
-  const visibleEdges = view ? cullToViewport(edgeEntries, view.viewport, view.screen) : edgeEntries;
+  const visibleNodes = view ? cullToViewport(nodeEntries, view.viewport, view.screen, view.margin) : nodeEntries;
+  const visibleEdges = view ? cullToViewport(edgeEntries, view.viewport, view.screen, view.margin) : edgeEntries;
 
   const nodeIds = new Set(visibleNodes.map((n) => n.el.id));
   const needed = new Set<string>();
@@ -149,7 +216,7 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
     if (src.type === 'edge') continue;
     if (!nodeIds.has(src.id) && !needed.has(src.id)) continue;
     const el = byId.get(src.id)!;
-    nodes.push({
+    const node: ObNode = {
       id: el.id,
       type: 'ob',
       position: { x: el.x, y: el.y },
@@ -161,7 +228,16 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
       // Each node is its own stacking context, so blending against other nodes is set on the node wrapper.
       ...(el.style?.blendMode && el.style.blendMode !== 'normal' ? { style: { mixBlendMode: el.style.blendMode } } : {}),
       data: { element: el, assets: el.type === 'image' || el.style?.imageFill ? doc.assets : NO_ASSETS, ...tokensFor(el), ...clipData(el), ...backdropData(el, index) },
-    });
+    };
+    // Everything else on the node derives from `el`, so an unchanged element, selection flag and data
+    // means the node from the last projection is still exact: reuse it so nothing downstream re-renders.
+    const prev = nodeCache.get(el);
+    if (prev && prev.selected === node.selected && sameNodeData(prev.data, node.data)) {
+      nodes.push(prev);
+    } else {
+      nodeCache.set(el, node);
+      nodes.push(node);
+    }
   }
 
   const edgeIds = new Set(visibleEdges.map((e) => e.el.id));
@@ -171,7 +247,7 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
     const el = byId.get(src.id) as EdgeElement;
     const a = byId.get(el.sourceId)!;
     const b = byId.get(el.targetId)!;
-    edges.push({
+    const edge: ObEdge = {
       id: el.id,
       type: 'ob',
       source: el.sourceId,
@@ -179,7 +255,14 @@ export function toReactFlow(doc: Pick<BoardDocument, 'elements' | 'assets'> & { 
       selected: selection.has(el.id),
       focusable: false,
       data: { element: el, endpoints: a === b ? [a] : [a, b], ...tokensFor(el) },
-    });
+    };
+    const prev = edgeCache.get(el);
+    if (prev && prev.selected === edge.selected && prev.source === edge.source && prev.target === edge.target && sameEdgeData(prev.data!, edge.data!)) {
+      edges.push(prev);
+    } else {
+      edgeCache.set(el, edge);
+      edges.push(edge);
+    }
   }
   return { nodes, edges };
 }
